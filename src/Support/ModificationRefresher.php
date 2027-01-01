@@ -233,7 +233,9 @@ class ModificationRefresher
         $path = rtrim($path, '/');
         if (is_link($path)) {
             // Remove the link itself and never touch what it points to.
-            @unlink($path);
+            if (!@unlink($path)) {
+                throw new \RuntimeException('Could not remove the link ' . $path);
+            }
             return;
         }
 

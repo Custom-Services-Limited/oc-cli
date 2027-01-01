@@ -25,10 +25,14 @@ class CacheCleaner
     public function clearTheme(): int
     {
         $deleted = 0;
-        $pattern = GlobPath::escape($this->runtime->getCacheDir()) . 'template/*';
-        foreach (glob($pattern, GLOB_ONLYDIR) ?: [] as $directory) {
+        $root = $this->runtime->getCacheDir() . 'template';
+        // Remove links themselves and never touch what they point to.
+        if (is_link($root)) {
+            unlink($root);
+        }
+
+        foreach (glob(GlobPath::escape($root) . '/*', GLOB_ONLYDIR) ?: [] as $directory) {
             if (is_link($directory)) {
-                // Remove the link itself and never touch what it points to.
                 unlink($directory);
                 continue;
             }

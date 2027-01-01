@@ -6,7 +6,9 @@ use OpenCart\CLI\Application;
 use OpenCart\CLI\Commands\Extension\DisableCommand;
 use OpenCart\CLI\Commands\Order\UpdateStatusCommand;
 use OpenCart\CLI\Commands\Order\ViewCommand;
+use OpenCart\CLI\Commands\User\CreateCommand;
 use OpenCart\CLI\Commands\User\DeleteCommand;
+use OpenCart\CLI\Commands\User\ListCommand;
 use OpenCart\CLI\Support\ExtensionHelper;
 use OpenCart\CLI\Support\OpenCartRuntime;
 use OpenCart\CLI\Support\ProductPayloadBuilder;
@@ -81,6 +83,49 @@ class OpenCartFourDifferencesTest extends TestCase
 
         $builder->save(7, $payload);
         $this->assertSame([['editProduct', 7], ['editVariants', 7]], $model->calls);
+    }
+
+    /**
+     * @testWith ["2.3.0.2", "a&amp;b&lt;&#039;&quot;", "date_added"]
+     *           ["3.0.5.0", "a&b<'\"", "date_added"]
+     *           ["3.0.5.1", "a&amp;b&lt;'&quot;", "date_added"]
+     *           ["4.0.2.3", "a&amp;b&lt;'&quot;", "date_added"]
+     *           ["4.1.0.4", "a&amp;b&lt;'&quot;", "u.date_added"]
+     */
+    public function testUserCommandsMatchEachVersion(string $version, string $password, string $sort): void
+    {
+        $model = new class {
+            public $user;
+            public $filter;
+            public function getUserByUsername(string $name): array
+            {
+                return [];
+            }
+            public function getUserByEmail(string $email): array
+            {
+                return [];
+            }
+            public function addUser(array $data): int
+            {
+                $this->user = $data;
+                return 2;
+            }
+            public function getUsers(array $filter): array
+            {
+                $this->filter = $filter;
+                return [];
+            }
+        };
+        $runtime = $this->runtime($model);
+
+        $this->execute(CreateCommand::class, $runtime, $version, [
+            'username' => 'mtx', 'email' => 'm@example.test', 'password' => "a&b<'\"",
+            '--firstname' => 'A', '--lastname' => 'B',
+        ]);
+        $this->execute(ListCommand::class, $runtime, $version, ['--sort' => 'date_added']);
+
+        $this->assertSame($password, $model->user['password']);
+        $this->assertSame($sort, $model->filter['sort']);
     }
 
     public function testUserDeletionReportsFailedCleanupExceptForTheKnownMissingTable(): void

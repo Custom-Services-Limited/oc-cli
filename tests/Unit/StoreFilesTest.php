@@ -92,6 +92,41 @@ class StoreFilesTest extends TestCase
         $this->assertFileExists($this->root . 'mod/catalog/menu.php');
     }
 
+    public function testRebuildStopsWhenALinkedWorkingDirectoryCannotBeRemoved(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('The root user ignores directory permissions.');
+        }
+
+        mkdir($this->root . 'elsewhere/catalog', 0755, true);
+        file_put_contents($this->root . 'elsewhere/catalog/menu.php', 'keep');
+        symlink($this->root . 'elsewhere', $this->root . 'mod/.new');
+        touch($this->root . 'mod/.lock');
+        chmod($this->root . 'mod', 0555);
+        $xml = '<modification><name>M</name><file path="catalog/menu.php"><operation>'
+            . '<search>// start</search><add position="after">// added</add></operation></file></modification>';
+
+        try {
+            (new ModificationRefresher($this->runtime([['status' => 1, 'xml' => $xml]])))->refresh();
+            $this->fail('The refresh should fail.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Could not remove the link', $e->getMessage());
+            $this->assertSame('keep', file_get_contents($this->root . 'elsewhere/catalog/menu.php'));
+            $this->assertSame('old', file_get_contents($this->root . 'mod/catalog/old.php'));
+        }
+    }
+
+    public function testThemeCacheLinkIsRemovedWithoutTouchingItsTarget(): void
+    {
+        rename($this->root . 'cache/template', $this->root . 'elsewhere');
+        file_put_contents($this->root . 'elsewhere/ab/keep.php', 'keep');
+        symlink($this->root . 'elsewhere', $this->root . 'cache/template');
+
+        $this->assertSame(0, (new CacheCleaner($this->runtime([])))->clearTheme());
+        $this->assertFileExists($this->root . 'elsewhere/ab/keep.php');
+        $this->assertFalse(is_link($this->root . 'cache/template'));
+    }
+
     public function testFailedRebuildKeepsTheExistingFiles(): void
     {
         $refresher = new ModificationRefresher($this->runtime(null));

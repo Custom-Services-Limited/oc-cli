@@ -502,7 +502,7 @@ XML
         $modificationDir = version_compare(self::$version, '4', '>=')
             ? '/extension/ocmod/'
             : '/system/storage/modification/';
-        $this->runOverlappingRebuilds();
+        $this->assertOverlappingRebuildsWait($modificationDir);
         foreach ($this->hasModifications() ? ['header', 'footer'] : [] as $name) {
             $modified = self::$openCartRoot . $modificationDir . 'catalog/controller/common/' . $name . '.php';
             $this->assertFileExists($modified);
@@ -647,20 +647,38 @@ XML
         }
     }
 
-    private function runOverlappingRebuilds(): void
+    /**
+     * Hold the lock that a rebuild takes, start several rebuilds and check that none finishes before the release.
+     */
+    private function assertOverlappingRebuildsWait(string $modificationDir): void
     {
+        if (!$this->hasModifications()) {
+            return;
+        }
+
+        $command = [PHP_BINARY, 'bin/oc', 'cache:rebuild', '--opencart-root=' . self::$openCartRoot];
+        $started = microtime(true);
+        preg_match('~written_files=\d+~', $this->runOc(array_slice($command, 2)), $expected);
+        $duration = microtime(true) - $started;
+
+        $lock = fopen(self::$openCartRoot . $modificationDir . '.lock', 'c');
+        $this->assertTrue(flock($lock, LOCK_EX));
         $processes = [];
         for ($i = 0; $i < 5; $i++) {
-            $processes[$i] = new Process(
-                [PHP_BINARY, 'bin/oc', 'cache:rebuild', '--opencart-root=' . self::$openCartRoot],
-                self::$repoRoot,
-                ['APP_ENV' => '']
-            );
+            $processes[$i] = new Process($command, self::$repoRoot, ['APP_ENV' => '']);
             $processes[$i]->start();
         }
 
+        // Far longer than a rebuild takes, so that an unlocked one would be done.
+        usleep((int) (1000000 * max(2, 5 * $duration)));
+        foreach ($processes as $process) {
+            $this->assertTrue($process->isRunning(), $process->getOutput() . $process->getErrorOutput());
+        }
+        flock($lock, LOCK_UN);
+
         foreach ($processes as $process) {
             $this->assertSame(0, $process->wait(), $process->getOutput() . $process->getErrorOutput());
+            $this->assertStringContainsString($expected[0], $process->getOutput());
         }
     }
 

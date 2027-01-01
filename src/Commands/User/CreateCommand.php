@@ -68,7 +68,7 @@ class CreateCommand extends Command
             $userId = $userModel->addUser([
                 'username' => $username,
                 'user_group_id' => (int) $this->input->getOption('group-id'),
-                'password' => $password,
+                'password' => $this->encodePassword($password),
                 'firstname' => $firstName,
                 'lastname' => $lastName,
                 'email' => $email,
@@ -82,6 +82,22 @@ class CreateCommand extends Command
 
         $this->io->success("User {$userId} created successfully.");
         return 0;
+    }
+
+    /**
+     * Pass the password in the form the admin login of this version compares it with. OpenCart 2, 3.0.5.1 and 4
+     * expect the HTML encoding that their request class applies to form fields.
+     */
+    private function encodePassword(string $password): string
+    {
+        $version = (string) $this->getOpenCartVersion();
+        if (version_compare($version, '3', '<')) {
+            return htmlspecialchars($password, ENT_QUOTES, 'UTF-8');
+        }
+
+        return version_compare($version, '3.0.5.1', '>=')
+            ? htmlspecialchars($password, ENT_COMPAT, 'UTF-8')
+            : $password;
     }
 
     /**
