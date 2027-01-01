@@ -205,30 +205,25 @@ abstract class Command extends BaseCommand
         }
 
         $configFile = $this->openCartRoot . '/config.php';
-        if (!file_exists($configFile)) {
+        if (!is_readable($configFile)) {
             return null;
         }
 
-        // Read and parse the config file manually to avoid constant pollution
-        $content = file_get_contents($configFile);
-        if ($content === false) {
-            return null;
-        }
-
+        $constants = ConfigFile::parse($configFile);
         $config = [
-            'db_hostname' => $this->extractConfigValue($content, 'DB_HOSTNAME'),
-            'db_username' => $this->extractConfigValue($content, 'DB_USERNAME'),
-            'db_password' => $this->extractConfigValue($content, 'DB_PASSWORD'),
-            'db_database' => $this->extractConfigValue($content, 'DB_DATABASE'),
-            'db_port' => $this->extractConfigValue($content, 'DB_PORT') ?: 3306,
-            'db_prefix' => $this->extractConfigValue($content, 'DB_PREFIX') ?: '',
-            'db_driver' => $this->extractConfigValue($content, 'DB_DRIVER') ?: 'mysqli',
-            'http_server' => $this->extractConfigValue($content, 'HTTP_SERVER'),
-            'https_server' => $this->extractConfigValue($content, 'HTTPS_SERVER'),
-            'db_ssl_key' => $this->extractConfigValue($content, 'DB_SSL_KEY'),
-            'db_ssl_cert' => $this->extractConfigValue($content, 'DB_SSL_CERT'),
-            'db_ssl_ca' => $this->extractConfigValue($content, 'DB_SSL_CA'),
-            'dir_system' => $this->extractConfigValue($content, 'DIR_SYSTEM'),
+            'db_hostname' => $constants['DB_HOSTNAME'] ?? null,
+            'db_username' => $constants['DB_USERNAME'] ?? null,
+            'db_password' => $constants['DB_PASSWORD'] ?? null,
+            'db_database' => $constants['DB_DATABASE'] ?? null,
+            'db_port' => ($constants['DB_PORT'] ?? '') ?: 3306,
+            'db_prefix' => $constants['DB_PREFIX'] ?? '',
+            'db_driver' => ($constants['DB_DRIVER'] ?? '') ?: 'mysqli',
+            'http_server' => $constants['HTTP_SERVER'] ?? null,
+            'https_server' => $constants['HTTPS_SERVER'] ?? null,
+            'db_ssl_key' => $constants['DB_SSL_KEY'] ?? null,
+            'db_ssl_cert' => $constants['DB_SSL_CERT'] ?? null,
+            'db_ssl_ca' => $constants['DB_SSL_CA'] ?? null,
+            'dir_system' => $constants['DIR_SYSTEM'] ?? null,
         ];
 
         if (empty($config['dir_system']) && $this->openCartRoot) {
@@ -236,29 +231,6 @@ abstract class Command extends BaseCommand
         }
 
         return $config;
-    }
-
-    /**
-     * Extract configuration value from PHP file content
-     *
-     * @param string $content
-     * @param string $constant
-     * @return string|null
-     */
-    protected function extractConfigValue($content, $constant)
-    {
-        $content = preg_replace('!/\*.*?\*/!s', '', $content);
-        $content = preg_replace('/^\s*\/\/.*$/m', '', (string) $content);
-        $content = preg_replace('/^\s*#.*$/m', '', (string) $content);
-
-        // Match define('CONSTANT', 'value') or define("CONSTANT", "value")
-        $pattern = '/define\s*\(\s*[\'"]' . preg_quote($constant, '/') . '[\'"]\s*,\s*[\'"]([^\'"]*)[\'"\s]*\)/i';
-
-        if (preg_match($pattern, $content, $matches)) {
-            return $matches[1];
-        }
-
-        return null;
     }
 
     /**

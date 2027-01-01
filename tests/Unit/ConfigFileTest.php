@@ -35,6 +35,8 @@ define('DIR_STORAGE', dirname(__DIR__) . '/moved storage/');
 define("DIR_CACHE", DIR_STORAGE . 'cache/');
 define('DB_PASSWORD', 'it\'s (a) "test"; // #1');
 define('DB_PORT', 3306);
+define( 'DB_DATABASE' , 'opencart_db' );
+define('HTTPS_SERVER', '');
 PHP
         );
         $expected = [
@@ -43,6 +45,8 @@ PHP
             'DIR_CACHE' => dirname($this->root) . '/moved storage/cache/',
             'DB_PASSWORD' => 'it\'s (a) "test"; // #1',
             'DB_PORT' => '3306',
+            'DB_DATABASE' => 'opencart_db',
+            'HTTPS_SERVER' => '',
         ];
 
         $read = new \ReflectionMethod(ConfigFile::class, 'read');

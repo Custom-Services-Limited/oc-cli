@@ -15,6 +15,11 @@ class ConfigFile
         . ' echo json_encode(get_defined_constants(true)["user"] ?? []);';
 
     /**
+     * @var array<string, array<string, string>>
+     */
+    private static $parsed = [];
+
+    /**
      * Run the file in a separate PHP process, because stores may build their paths with variables and
      * conditions. Where processes are not allowed, read the plain definitions instead.
      *
@@ -26,7 +31,9 @@ class ConfigFile
             throw new \RuntimeException('OpenCart config file not found: ' . $path);
         }
 
-        return self::execute($path, $requestUri) ?: self::read($path);
+        $key = $path . '|' . $requestUri;
+
+        return self::$parsed[$key] = self::$parsed[$key] ?? (self::execute($path, $requestUri) ?: self::read($path));
     }
 
     /**
