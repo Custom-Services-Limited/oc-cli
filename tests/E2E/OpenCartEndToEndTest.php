@@ -135,6 +135,9 @@ class OpenCartEndToEndTest extends TestCase
         ]);
         $this->assertContains('MacBook', array_column($macbookResults, 'name'));
 
+        $this->assertCategoryProducts();
+        $this->assertVariantsFollowTheirMaster();
+
         $categoryList = $this->runOcJson([
             'category:list',
             '--format=json',
@@ -391,6 +394,12 @@ class OpenCartEndToEndTest extends TestCase
             [(string) $seededOrder['order_id']]
         );
         $this->assertSame('Updated by OC-CLI E2E', $historyRow['comment']);
+        $orderTable = $this->runOc([
+            'order:view',
+            (string) $seededOrder['order_id'],
+            '--opencart-root=' . self::$openCartRoot,
+        ]);
+        $this->assertMatchesRegularExpression('~Processing\s+yes\s+Updated by OC-CLI E2E~', $orderTable);
 
         $modificationFile = self::$artifactsDir . '/demo.ocmod.xml';
         file_put_contents(
@@ -468,6 +477,11 @@ XML
             )
         );
 
+        if ($this->hasTable('session')) {
+            $prefix = self::$dbConfig['prefix'];
+            $this->assertNull($this->fetchSingleRow("SELECT session_id FROM `{$prefix}session` LIMIT 1", []));
+        }
+
         $cacheArtifacts = $this->createCacheArtifacts();
         $clearCacheOutput = $this->runOc([
             'cache:clear',
@@ -488,6 +502,7 @@ XML
         $modificationDir = version_compare(self::$version, '4', '>=')
             ? '/extension/ocmod/'
             : '/system/storage/modification/';
+        $this->runOverlappingRebuilds();
         foreach ($this->hasModifications() ? ['header', 'footer'] : [] as $name) {
             $modified = self::$openCartRoot . $modificationDir . 'catalog/controller/common/' . $name . '.php';
             $this->assertFileExists($modified);
@@ -563,6 +578,92 @@ XML
         return version_compare(self::$version, '4', '<') || version_compare(self::$version, '4.1', '>=');
     }
 
+    private function hasTable(string $table): bool
+    {
+        return $this->fetchSingleRow("SHOW TABLES LIKE '" . self::$dbConfig['prefix'] . $table . "'", []) !== null;
+    }
+
+    private function assertCategoryProducts(): void
+    {
+        $prefix = self::$dbConfig['prefix'];
+        $expected = $this->fetchSingleRow(
+            "SELECT category_id, COUNT(*) AS total FROM `{$prefix}product_to_category` ptc "
+            . "INNER JOIN `{$prefix}product` p ON (p.product_id = ptc.product_id) WHERE p.status = '1' "
+            . "GROUP BY category_id ORDER BY total DESC LIMIT 1",
+            []
+        );
+        $command = ['product:list', (string) $expected['category_id'], '--format=json', '--limit=200'];
+        $root = '--opencart-root=' . self::$openCartRoot;
+
+        $products = $this->runOcJson(array_merge($command, ['--status=enabled', $root]));
+        $this->assertCount((int) $expected['total'], $products);
+        $this->assertSame(['enabled'], array_values(array_unique(array_column($products, 'status'))));
+    }
+
+    /**
+     * Variants exist since OpenCart 4. They take the master price until they have their own.
+     */
+    private function assertVariantsFollowTheirMaster(): void
+    {
+        if (version_compare(self::$version, '4', '<')) {
+            return;
+        }
+
+        $connection = $this->openDatabaseConnection();
+        $product = [
+            'model' => 'E2E-VARIANT', 'location' => '', 'variant' => '', 'override' => '', 'quantity' => 1,
+            'minimum' => 1, 'subtract' => 1, 'stock_status_id' => 7, 'image' => '', 'date_available' => '2020-01-01',
+            'manufacturer_id' => 0, 'shipping' => 1, 'price' => 10, 'points' => 0, 'weight' => 0,
+            'weight_class_id' => 1, 'length' => 0, 'width' => 0, 'height' => 0, 'length_class_id' => 1,
+            'status' => 1, 'tax_class_id' => 0, 'sort_order' => 0,
+        ];
+        $master = $this->insertRow($connection, 'product', ['master_id' => 0] + $product);
+        $variants = [
+            $this->insertRow($connection, 'product', ['master_id' => $master] + $product),
+            $this->insertRow($connection, 'product', ['master_id' => $master] + $product),
+        ];
+        foreach (array_merge([$master], $variants) as $id) {
+            $this->insertRow($connection, 'product_description', [
+                'product_id' => $id, 'language_id' => 1, 'name' => 'E2E variant', 'description' => '', 'tag' => '',
+                'meta_title' => 'E2E', 'meta_description' => '', 'meta_keyword' => '',
+            ]);
+        }
+        $connection->close();
+
+        $root = '--opencart-root=' . self::$openCartRoot;
+        $this->runOc(['product:update', (string) $variants[0], '--price=25', $root]);
+        $this->runOc(['product:update', (string) $master, '--price=20', $root]);
+
+        $prices = array_map(function (int $id): float {
+            $prefix = self::$dbConfig['prefix'];
+            $row = $this->fetchSingleRow("SELECT price FROM `{$prefix}product` WHERE product_id = ?", [(string) $id]);
+
+            return (float) $row['price'];
+        }, array_merge([$master], $variants));
+        $this->assertSame([20.0, 25.0, 20.0], $prices);
+
+        foreach (array_merge([$master], $variants) as $id) {
+            $this->runOc(['product:delete', (string) $id, '--force', $root]);
+        }
+    }
+
+    private function runOverlappingRebuilds(): void
+    {
+        $processes = [];
+        for ($i = 0; $i < 5; $i++) {
+            $processes[$i] = new Process(
+                [PHP_BINARY, 'bin/oc', 'cache:rebuild', '--opencart-root=' . self::$openCartRoot],
+                self::$repoRoot,
+                ['APP_ENV' => '']
+            );
+            $processes[$i]->start();
+        }
+
+        foreach ($processes as $process) {
+            $this->assertSame(0, $process->wait(), $process->getOutput() . $process->getErrorOutput());
+        }
+    }
+
     private function fetchSku(int $productId): string
     {
         $prefix = self::$dbConfig['prefix'];
@@ -586,11 +687,11 @@ XML
      */
     private function insertRow(mysqli $connection, string $table, array $values): int
     {
-        $table = self::$dbConfig['prefix'] . $table;
-        $tables = $connection->query("SHOW TABLES LIKE '{$table}'");
-        if (!$tables instanceof \mysqli_result || $tables->num_rows === 0) {
+        if (!$this->hasTable($table)) {
             return 0;
         }
+
+        $table = self::$dbConfig['prefix'] . $table;
 
         $assignments = [];
         foreach ($connection->query("SHOW COLUMNS FROM `{$table}`") as $column) {

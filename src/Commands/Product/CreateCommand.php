@@ -45,9 +45,8 @@ class CreateCommand extends Command
 
         $runtime = $this->getAdminRuntime();
         $builder = new ProductPayloadBuilder($runtime);
-        $productModel = $builder->productModel();
 
-        if ($this->modelExists($productModel, $productData['model'])) {
+        if ($builder->modelExists((string) $productData['model'])) {
             $this->io->error("Product with model '{$productData['model']}' already exists.");
             return 1;
         }
@@ -67,7 +66,7 @@ class CreateCommand extends Command
         ]);
 
         try {
-            $productId = $productModel->addProduct($payload);
+            $productId = $builder->productModel()->addProduct($payload);
         } catch (\Throwable $e) {
             $this->io->error('Failed to create product: ' . $e->getMessage());
             return 1;
@@ -177,20 +176,6 @@ class CreateCommand extends Command
         }
 
         return true;
-    }
-
-    /**
-     * @param mixed $productModel
-     */
-    private function modelExists($productModel, string $model): bool
-    {
-        $products = $productModel->getProducts([
-            'filter_model' => $model,
-            'start' => 0,
-            'limit' => 1,
-        ]);
-
-        return !empty($products) && (string) $products[0]['model'] === $model;
     }
 
     /**

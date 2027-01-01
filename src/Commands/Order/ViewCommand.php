@@ -47,7 +47,10 @@ class ViewCommand extends Command
             'order' => $order,
             'products' => ModelMethods::call($orderModel, ['getOrderProducts', 'getProducts'], $orderId),
             'totals' => ModelMethods::call($orderModel, ['getOrderTotals', 'getTotals'], $orderId),
-            'histories' => ModelMethods::call($orderModel, ['getOrderHistories', 'getHistories'], $orderId, 0, 20),
+            'histories' => array_map(static function (array $history): array {
+                // OpenCart 4.1 renamed the status name.
+                return $history + ['status' => $history['order_status'] ?? ''];
+            }, ModelMethods::call($orderModel, ['getOrderHistories', 'getHistories'], $orderId, 0, 20)),
         ];
 
         $format = (string) $this->input->getOption('format');

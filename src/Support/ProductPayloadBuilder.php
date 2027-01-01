@@ -228,7 +228,63 @@ class ProductPayloadBuilder
             $payload['product_category'] = $this->resolveCategoryIds($updates['category']);
         }
 
+        return empty($payload['master_id']) ? $payload : $this->markOverrides($payload, $updates, $languageId);
+    }
+
+    /**
+     * An OpenCart 4 variant takes every value from its master product unless the value is marked as its own.
+     *
+     * @param array<string, mixed> $payload
+     * @param array<string, mixed> $updates
+     * @return array<string, mixed>
+     */
+    private function markOverrides(array $payload, array $updates, int $languageId): array
+    {
+        foreach (array_keys($updates) as $field) {
+            if ($updates[$field] === null || $field === 'quantity') {
+                continue;
+            }
+
+            if (in_array($field, ['name', 'description', 'meta_title'], true)) {
+                $payload['override']['product_description'][$languageId][$field] = '1';
+            } elseif ($field === 'category') {
+                $payload['override']['product_category'] = '1';
+            } else {
+                $key = $field === 'sku' && isset($payload['product_code']) ? 'product_code' : $field;
+                $payload['override'][$key] = '1';
+            }
+        }
+
         return $payload;
+    }
+
+    /**
+     * Save like the admin does, which on OpenCart 4 also passes master product changes on to the variants.
+     *
+     * @param array<string, mixed> $payload
+     */
+    public function save(int $productId, array $payload): void
+    {
+        $model = $this->productModel();
+        $model->editProduct($productId, $payload);
+
+        if (ModelMethods::find($model, 'editVariants') !== null) {
+            $model->editVariants($productId, $payload);
+        }
+    }
+
+    /**
+     * Compare exactly. The model filter also matches prefixes, and product codes on OpenCart 4.1.
+     */
+    public function modelExists(string $model, int $excludeProductId = 0): bool
+    {
+        $db = $this->runtime->database();
+        $query = $db->query(
+            "SELECT model FROM `" . $this->runtime->getDatabasePrefix() . "product` "
+            . "WHERE model = '" . $db->escape($model) . "' AND product_id <> '" . $excludeProductId . "'"
+        );
+
+        return in_array($model, array_column($query->rows, 'model'), true);
     }
 
     /**

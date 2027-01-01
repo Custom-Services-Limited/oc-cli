@@ -17,7 +17,7 @@ class StoreFilesTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->root = sys_get_temp_dir() . '/oc-cli-files-' . uniqid() . '/';
+        $this->root = sys_get_temp_dir() . '/oc-cli-files[1]{a,b}-' . uniqid() . '/';
         foreach (['admin/model/setting', 'catalog', 'system', 'mod/catalog', 'cache/template/ab', 'logs'] as $dir) {
             mkdir($this->root . $dir, 0755, true);
         }
@@ -47,7 +47,7 @@ class StoreFilesTest extends TestCase
             $this->assertStringContainsString('// added', file_get_contents($this->root . "mod/catalog/{$name}.php"));
         }
         $this->assertFileDoesNotExist($this->root . 'mod/catalog/old.php');
-        $this->assertSame(['.', '..', 'catalog'], scandir($this->root . 'mod'));
+        $this->assertSame([], array_diff(scandir($this->root . 'mod'), ['.', '..', '.lock', 'catalog']));
     }
 
     /**
@@ -72,7 +72,7 @@ class StoreFilesTest extends TestCase
         } catch (\RuntimeException $e) {
             $this->assertStringContainsString('Could not', $e->getMessage());
             $this->assertSame('old', file_get_contents($this->root . 'mod/catalog/old.php'));
-            $this->assertSame(['.', '..', 'catalog'], scandir($this->root . 'mod'));
+            $this->assertSame([], array_diff(scandir($this->root . 'mod'), ['.', '..', '.lock', 'catalog']));
         }
     }
 
@@ -88,7 +88,7 @@ class StoreFilesTest extends TestCase
         (new ModificationRefresher($this->runtime([['status' => 1, 'xml' => $xml]])))->refresh();
 
         $this->assertSame(['.', '..', 'keep.txt'], scandir($this->root . 'elsewhere'));
-        $this->assertSame(['.', '..', 'catalog'], scandir($this->root . 'mod'));
+        $this->assertSame([], array_diff(scandir($this->root . 'mod'), ['.', '..', '.lock', 'catalog']));
         $this->assertFileExists($this->root . 'mod/catalog/menu.php');
     }
 

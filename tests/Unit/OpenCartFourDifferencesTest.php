@@ -5,6 +5,7 @@ namespace OpenCart\CLI\Tests\Unit;
 use OpenCart\CLI\Application;
 use OpenCart\CLI\Commands\Order\UpdateStatusCommand;
 use OpenCart\CLI\Commands\Order\ViewCommand;
+use OpenCart\CLI\Commands\User\DeleteCommand;
 use OpenCart\CLI\Support\ExtensionHelper;
 use OpenCart\CLI\Support\OpenCartRuntime;
 use OpenCart\CLI\Support\ProductPayloadBuilder;
@@ -49,6 +50,64 @@ class OpenCartFourDifferencesTest extends TestCase
         $this->assertArrayNotHasKey('product_recurring', $payload);
     }
 
+    public function testVariantUpdatesAreMarkedAsOverridesAndMastersUpdateTheirVariants(): void
+    {
+        $model = new class {
+            public $calls = [];
+            public function editProduct(int $id, array $data): void
+            {
+                $this->calls[] = ['editProduct', $id];
+            }
+            public function editVariants(int $id, array $data): void
+            {
+                $this->calls[] = ['editVariants', $id];
+            }
+        };
+        $builder = new ProductPayloadBuilder($this->runtime($model));
+        $variant = ['master_id' => 5, 'override' => ['variant' => ['5' => '1']], 'product_code' => []];
+        $updates = ['price' => 20.0, 'status' => 0, 'sku' => 'S', 'quantity' => 3, 'name' => 'N', 'model' => null];
+
+        $payload = $builder->applyUpdates($variant, $updates);
+
+        $this->assertSame([
+            'variant' => ['5' => '1'],
+            'price' => '1',
+            'status' => '1',
+            'product_code' => '1',
+            'product_description' => [1 => ['name' => '1']],
+        ], $payload['override']);
+        $this->assertArrayNotHasKey('override', $builder->applyUpdates(['master_id' => 0], $updates));
+
+        $builder->save(7, $payload);
+        $this->assertSame([['editProduct', 7], ['editVariants', 7]], $model->calls);
+    }
+
+    public function testUserDeletionReportsFailedCleanupExceptForTheKnownMissingTable(): void
+    {
+        $model = new class {
+            public $message = "Error: Table 'x.oc_user_history' doesn't exist";
+            public function getUserByUsername(string $name): array
+            {
+                return ['user_id' => 2, 'username' => $name];
+            }
+            public function getUser(int $id): array
+            {
+                return [];
+            }
+            public function deleteUser(int $id): void
+            {
+                throw new \Exception($this->message);
+            }
+        };
+        $arguments = ['user' => 'mtx', '--force' => true];
+
+        $this->execute(DeleteCommand::class, $this->runtime($model), '4.0.2.3', $arguments);
+        $model->message = 'Lost connection';
+        $output = $this->execute(DeleteCommand::class, $this->runtime($model), '4.1.0.4', $arguments, 1);
+
+        $this->assertStringContainsString('The user was deleted, but', $output);
+    }
+
     public function testOrderViewShowsGuestNameAndStructuredPaymentMethod(): void
     {
         $model = new class {
@@ -71,7 +130,9 @@ class OpenCartFourDifferencesTest extends TestCase
             }
             public function getHistories(int $id, int $start, int $limit): array
             {
-                return [];
+                return [
+                    ['order_status' => 'Shipped', 'notify' => 0, 'comment' => '', 'date_added' => '2027-01-01'],
+                ];
             }
         };
 
@@ -79,6 +140,7 @@ class OpenCartFourDifferencesTest extends TestCase
 
         $this->assertStringContainsString('Jane Doe', $output);
         $this->assertStringContainsString('Cash', $output);
+        $this->assertStringContainsString('Shipped', $output);
     }
 
     public function testOpenCartTwoOrderUpdateNeverEmailsTheCustomer(): void
@@ -101,7 +163,10 @@ class OpenCartFourDifferencesTest extends TestCase
 
         $this->execute(UpdateStatusCommand::class, $runtime, '2.3.0.2', $arguments);
         $this->assertFalse($model->notify);
-        $this->assertStringContainsString("SET notify = '1' WHERE order_id = '1'", implode("\n", (array) $queries));
+        $this->assertStringContainsString(
+            "SET notify = '1' WHERE order_history_id = LAST_INSERT_ID()",
+            implode("\n", (array) $queries)
+        );
 
         $model->status = 0;
         $output = $this->execute(UpdateStatusCommand::class, $runtime, '2.3.0.2', $arguments, 1);

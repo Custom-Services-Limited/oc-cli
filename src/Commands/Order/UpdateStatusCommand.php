@@ -77,10 +77,11 @@ class UpdateStatusCommand extends Command
                 (bool) $this->input->getOption('override')
             );
 
+            // The history row is the last one OpenCart 2 inserts on this connection.
             if ($notify && $emailsInline) {
                 $catalogRuntime->database()->query(
                     "UPDATE `" . $catalogRuntime->getDatabasePrefix() . "order_history` SET notify = '1' "
-                    . "WHERE order_id = '" . $orderId . "' ORDER BY order_history_id DESC LIMIT 1"
+                    . "WHERE order_history_id = LAST_INSERT_ID() AND order_id = '" . $orderId . "'"
                 );
             }
         } catch (\Throwable $e) {

@@ -154,9 +154,16 @@ function downloadFixture(string $fixtureMetadataPath, string $directory): string
     $target = $directory . '/opencart-' . $metadata['version'] . '.zip';
 
     ensureDirectory($directory);
-    if (!file_exists($target) && !copy($metadata['source'], $target)) {
+    if (file_exists($target) && hash_file('sha256', $target) === $metadata['sha256']) {
+        return $target;
+    }
+
+    $partial = $target . '.part';
+    if (!copy($metadata['source'], $partial)) {
         fail("Could not download {$metadata['source']}");
     }
+    verifyFixture($partial, $fixtureMetadataPath);
+    rename($partial, $target);
 
     return $target;
 }

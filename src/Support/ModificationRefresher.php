@@ -29,7 +29,7 @@ class ModificationRefresher
             $xmlSources[] = (string) file_get_contents($systemModificationFile);
         }
 
-        $systemOcmods = glob($this->runtime->getSystemDir() . '*.ocmod.xml') ?: [];
+        $systemOcmods = glob(GlobPath::escape($this->runtime->getSystemDir()) . '*.ocmod.xml') ?: [];
         foreach ($systemOcmods as $file) {
             $xmlSources[] = (string) file_get_contents($file);
         }
@@ -69,13 +69,7 @@ class ModificationRefresher
                 $patterns = explode('|', str_replace("\\", '/', $fileNode->getAttribute('path')));
 
                 foreach ($patterns as $pattern) {
-                    $sourcePattern = $this->resolveSourcePattern($pattern);
-                    if ($sourcePattern === null) {
-                        continue;
-                    }
-
-                    $matchedFiles = $this->matchFiles($sourcePattern);
-                    foreach ($matchedFiles as $matchedFile) {
+                    foreach ($this->matchFiles($pattern) as $matchedFile) {
                         $key = $this->createModificationKey($matchedFile);
                         if ($key === null) {
                             continue;
@@ -155,7 +149,9 @@ class ModificationRefresher
     private function matchFiles(string $pattern): array
     {
         if (!preg_match('~^(.*)\{([^{}]*)\}(.*)$~s', $pattern, $parts)) {
-            return glob($pattern) ?: [];
+            $sourcePattern = $this->resolveSourcePattern($pattern);
+
+            return $sourcePattern !== null ? (glob($sourcePattern) ?: []) : [];
         }
 
         $files = [];
@@ -179,6 +175,13 @@ class ModificationRefresher
         $previous = $current . '.old/';
         $moved = [];
 
+        // Overlapping rebuilds would delete each other's working directories. The lock ends with this method.
+        $this->createDirectory($current);
+        $lock = @fopen($current . '.lock', 'c');
+        if (!$lock || !flock($lock, LOCK_EX)) {
+            throw new \RuntimeException('Could not lock ' . $current);
+        }
+
         try {
             $this->deleteTree($staged);
             $this->createDirectory($staged);
@@ -192,7 +195,7 @@ class ModificationRefresher
             $this->deleteTree($previous);
             $this->createDirectory($previous);
             foreach ([[$current, $previous], [$staged, $current]] as [$from, $to]) {
-                foreach (glob($from . '*') ?: [] as $path) {
+                foreach (glob(GlobPath::escape($from) . '*') ?: [] as $path) {
                     $target = $to . basename($path);
                     if ($path === $current . 'index.html') {
                         continue;
@@ -250,7 +253,7 @@ class ModificationRefresher
         [$area, $path] = array_pad(explode('/', ltrim($pattern, '/'), 2), 2, '');
         $directory = $this->sourceDirectories()[$area] ?? null;
 
-        return $directory !== null && $path !== '' ? $directory . $path : null;
+        return $directory !== null && $path !== '' ? GlobPath::escape($directory) . $path : null;
     }
 
     private function createModificationKey(string $file): ?string

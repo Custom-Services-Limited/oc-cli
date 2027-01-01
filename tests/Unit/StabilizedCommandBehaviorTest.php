@@ -287,8 +287,9 @@ XML
         };
         $runtime = $this->getMockBuilder(OpenCartRuntime::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['model', 'registry', 'database'])
+            ->onlyMethods(['model', 'registry', 'database', 'getDatabasePrefix'])
             ->getMock();
+        $runtime->method('getDatabasePrefix')->willReturn('oc_');
         $runtime->method('model')->willReturn($productModel);
         $runtime->method('registry')->willReturn(new class {
             public function get($key)

@@ -101,7 +101,7 @@ class ConfigFile
         }
 
         // Recognise the directory by its files, so that unrelated config.php files are never executed.
-        foreach (glob($root . '/*/controller/user/user.php') ?: [] as $controller) {
+        foreach (glob(GlobPath::escape($root) . '/*/controller/user/user.php') ?: [] as $controller) {
             $path = dirname($controller, 3) . '/config.php';
             if (is_file($path)) {
                 return $path;

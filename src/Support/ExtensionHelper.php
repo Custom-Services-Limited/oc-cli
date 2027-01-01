@@ -71,7 +71,8 @@ class ExtensionHelper
      */
     public static function findPackage(string $extensionDir, string $type, string $code): ?string
     {
-        $files = glob("{$extensionDir}*/admin/controller/{$type}/{$code}.php") ?: [];
+        $path = "{$type}/{$code}.php";
+        $files = glob(GlobPath::escape($extensionDir) . '*/admin/controller/' . GlobPath::escape($path)) ?: [];
 
         return count($files) === 1 ? basename(dirname($files[0], 4)) : null;
     }

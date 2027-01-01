@@ -15,7 +15,7 @@ class ConfigFileTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->root = (string) realpath(sys_get_temp_dir()) . '/oc-cli-config-' . uniqid();
+        $this->root = (string) realpath(sys_get_temp_dir()) . '/oc-cli-config[1]{a,b}-' . uniqid();
         mkdir($this->root . '/backoffice/controller/user', 0755, true);
         mkdir($this->root . '/blog', 0755, true);
     }

@@ -69,7 +69,7 @@ class ListCommand extends Command
 
         if ($category) {
             if (is_numeric($category)) {
-                $rows = $productModel->getProductsByCategoryId((int) $category);
+                $rows = $this->fetchByCategoryId((int) $category, $status);
             } else {
                 $rows = $this->fetchBySearch($productModel, $filterData, $search);
                 $rows = array_values(array_filter($rows, function (array $row) use ($category): bool {
@@ -104,6 +104,27 @@ class ListCommand extends Command
                 'date_added' => $row['date_added'] ?? '',
             ];
         }, $rows);
+    }
+
+    /**
+     * OpenCart 4 has no model method for this, and the older one ignores the status.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function fetchByCategoryId(int $categoryId, string $status): array
+    {
+        $runtime = $this->getAdminRuntime();
+        $prefix = $runtime->getDatabasePrefix();
+        $languageId = (int) $runtime->registry()->get('config')->get('config_language_id');
+
+        return $runtime->database()->query(
+            "SELECT p.*, pd.name FROM `" . $prefix . "product` p "
+            . "INNER JOIN `" . $prefix . "product_description` pd ON (p.product_id = pd.product_id) "
+            . "INNER JOIN `" . $prefix . "product_to_category` ptc ON (p.product_id = ptc.product_id) "
+            . "WHERE ptc.category_id = '" . $categoryId . "' AND pd.language_id = '" . $languageId . "'"
+            . ($status === 'all' ? '' : " AND p.status = '" . ($status === 'enabled' ? 1 : 0) . "'")
+            . " ORDER BY pd.name ASC"
+        )->rows;
     }
 
     /**

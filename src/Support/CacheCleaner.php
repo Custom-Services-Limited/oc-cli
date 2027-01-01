@@ -19,14 +19,15 @@ class CacheCleaner
 
     public function clearData(): int
     {
-        return $this->deleteFiles(glob($this->runtime->getCacheDir() . 'cache.*') ?: []);
+        return $this->deleteFiles(glob(GlobPath::escape($this->runtime->getCacheDir()) . 'cache.*') ?: []);
     }
 
     public function clearTheme(): int
     {
         $deleted = 0;
-        foreach (glob($this->runtime->getCacheDir() . 'template/*', GLOB_ONLYDIR) ?: [] as $directory) {
-            $deleted += $this->deleteFiles(glob($directory . '/*') ?: []);
+        $pattern = GlobPath::escape($this->runtime->getCacheDir()) . 'template/*';
+        foreach (glob($pattern, GLOB_ONLYDIR) ?: [] as $directory) {
+            $deleted += $this->deleteFiles(glob(GlobPath::escape($directory) . '/*') ?: []);
             rmdir($directory);
         }
 
@@ -37,7 +38,9 @@ class CacheCleaner
     {
         $sources = array_merge(
             [$this->runtime->getAdminDir() . 'view/stylesheet/sass/_bootstrap.scss'],
-            glob($this->runtime->getCatalogDir() . 'view/theme/*/stylesheet/sass/_bootstrap.scss') ?: []
+            glob(
+                GlobPath::escape($this->runtime->getCatalogDir()) . 'view/theme/*/stylesheet/sass/_bootstrap.scss'
+            ) ?: []
         );
 
         return $this->deleteFiles(array_map(static function (string $source): string {
