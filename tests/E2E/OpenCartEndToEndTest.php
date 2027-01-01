@@ -657,9 +657,7 @@ XML
         }
 
         $command = [PHP_BINARY, 'bin/oc', 'cache:rebuild', '--opencart-root=' . self::$openCartRoot];
-        $started = microtime(true);
         preg_match('~written_files=\d+~', $this->runOc(array_slice($command, 2)), $expected);
-        $duration = microtime(true) - $started;
 
         $lock = fopen(self::$openCartRoot . $modificationDir . '.lock', 'c');
         $this->assertTrue(flock($lock, LOCK_EX));
@@ -669,10 +667,18 @@ XML
             $processes[$i]->start();
         }
 
-        // Far longer than a rebuild takes, so that an unlocked one would be done.
-        usleep((int) (1000000 * max(2, 5 * $duration)));
+        // Every rebuild reports that it reached the lock. None may continue while it is held here.
+        $deadline = microtime(true) + 60;
+        foreach ($processes as $process) {
+            while (strpos($process->getOutput(), 'Waiting for another rebuild') === false) {
+                $output = $process->getOutput() . $process->getErrorOutput();
+                $this->assertTrue($process->isRunning() && microtime(true) < $deadline, $output);
+                usleep(50000);
+            }
+        }
         foreach ($processes as $process) {
             $this->assertTrue($process->isRunning(), $process->getOutput() . $process->getErrorOutput());
+            $this->assertStringNotContainsString('written_files', $process->getOutput());
         }
         flock($lock, LOCK_UN);
 

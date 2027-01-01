@@ -42,7 +42,9 @@ class RebuildCommand extends Command
 
         try {
             $result = $supported
-                ? $refresher->refresh()
+                ? $refresher->refresh(function (): void {
+                    $this->io->writeln('Waiting for another rebuild to finish.');
+                })
                 : ['processed_modifications' => 0, 'written_files' => 0];
             $themeCleared = 0;
             $sassCleared = 0;

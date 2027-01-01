@@ -17,9 +17,10 @@ class ModificationRefresher
     }
 
     /**
+     * @param callable|null $onWait Called when another rebuild has to finish first
      * @return array<string, int>
      */
-    public function refresh(): array
+    public function refresh(?callable $onWait = null): array
     {
         $modificationModel = $this->runtime->model((string) $this->modelRoute());
         $xmlSources = [];
@@ -108,7 +109,7 @@ class ModificationRefresher
         $files = array_filter($modification, static function (string $value, string $key) use ($original): bool {
             return isset($original[$key]) && $original[$key] !== $value;
         }, ARRAY_FILTER_USE_BOTH);
-        $this->replaceFiles($files);
+        $this->replaceFiles($files, $onWait);
 
         $logFile = $this->runtime->getLogsDir() . 'ocmod.log';
         if (!is_dir(dirname($logFile))) {
@@ -168,7 +169,7 @@ class ModificationRefresher
      *
      * @param array<string, string> $files
      */
-    private function replaceFiles(array $files): void
+    private function replaceFiles(array $files, ?callable $onWait): void
     {
         $current = $this->runtime->getModificationDir();
         $staged = $current . '.new/';
@@ -178,13 +179,20 @@ class ModificationRefresher
         // Overlapping rebuilds would delete each other's working directories. The lock ends with this method.
         $this->createDirectory($current);
         $lock = @fopen($current . '.lock', 'c');
-        if (!$lock || !flock($lock, LOCK_EX)) {
+        if (!$lock) {
             throw new \RuntimeException('Could not lock ' . $current);
+        }
+        if (!flock($lock, LOCK_EX | LOCK_NB)) {
+            if ($onWait) {
+                $onWait();
+            }
+            if (!flock($lock, LOCK_EX)) {
+                throw new \RuntimeException('Could not lock ' . $current);
+            }
         }
 
         try {
-            $this->deleteTree($staged);
-            $this->createDirectory($staged);
+            $this->createEmptyDirectory($staged);
             foreach ($files as $key => $content) {
                 $this->createDirectory(dirname($staged . $key));
                 if (@file_put_contents($staged . $key, $content) !== strlen($content)) {
@@ -192,8 +200,7 @@ class ModificationRefresher
                 }
             }
 
-            $this->deleteTree($previous);
-            $this->createDirectory($previous);
+            $this->createEmptyDirectory($previous);
             foreach ([[$current, $previous], [$staged, $current]] as [$from, $to]) {
                 foreach (glob(GlobPath::escape($from) . '*') ?: [] as $path) {
                     $target = $to . basename($path);
@@ -219,6 +226,17 @@ class ModificationRefresher
 
         $this->deleteTree($staged);
         $this->deleteTree($previous);
+    }
+
+    /**
+     * mkdir() fails when anything is at the path, including a link created after the cleanup.
+     */
+    private function createEmptyDirectory(string $path): void
+    {
+        $this->deleteTree($path);
+        if (!@mkdir(rtrim($path, '/'), 0777)) {
+            throw new \RuntimeException('Could not create directory ' . $path);
+        }
     }
 
     private function createDirectory(string $path): void

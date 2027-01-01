@@ -223,6 +223,7 @@ Notes:
 - OpenCart 4.0 has no modification system. `--type=modification` fails there and `--type=all` clears the caches only.
 - On OpenCart 4.1 the modified files are written to `extension/ocmod/`.
 - Existing modified files stay in place if the rebuild fails.
+- A rebuild that starts while another one is writing waits for it and says so.
 
 ### `extension:list`
 

@@ -116,6 +116,24 @@ class StoreFilesTest extends TestCase
         }
     }
 
+    public function testWorkingDirectoryIsNeverCreatedThroughALink(): void
+    {
+        mkdir($this->root . 'elsewhere');
+        $refresher = new ModificationRefresher($this->runtime([]));
+        $create = new \ReflectionMethod(ModificationRefresher::class, 'createEmptyDirectory');
+        $create->setAccessible(true);
+
+        symlink($this->root . 'elsewhere', $this->root . 'mod/.new');
+        $create->invoke($refresher, $this->root . 'mod/.new/');
+        $this->assertFalse(is_link($this->root . 'mod/.new'));
+        $this->assertDirectoryExists($this->root . 'mod/.new');
+
+        // A file stands in for whatever appears between the cleanup and the creation.
+        touch($this->root . 'mod/.old');
+        $this->expectExceptionMessage('Could not create directory');
+        $create->invoke($refresher, $this->root . 'mod/.old/');
+    }
+
     public function testThemeCacheLinkIsRemovedWithoutTouchingItsTarget(): void
     {
         rename($this->root . 'cache/template', $this->root . 'elsewhere');
