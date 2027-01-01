@@ -228,7 +228,13 @@ class ModificationRefresher
     private function deleteTree(string $path): void
     {
         $path = rtrim($path, '/');
-        if (is_link($path) || !is_dir($path)) {
+        if (is_link($path)) {
+            // Remove the link itself and never touch what it points to.
+            @unlink($path);
+            return;
+        }
+
+        if (!is_dir($path)) {
             return;
         }
 

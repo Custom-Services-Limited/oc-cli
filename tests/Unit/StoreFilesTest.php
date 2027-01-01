@@ -76,6 +76,22 @@ class StoreFilesTest extends TestCase
         }
     }
 
+    public function testRebuildNeverWritesThroughLinkedWorkingDirectories(): void
+    {
+        mkdir($this->root . 'elsewhere');
+        file_put_contents($this->root . 'elsewhere/keep.txt', 'keep');
+        symlink($this->root . 'elsewhere', $this->root . 'mod/.new');
+        symlink($this->root . 'elsewhere', $this->root . 'mod/.old');
+        $xml = '<modification><name>M</name><file path="catalog/menu.php"><operation>'
+            . '<search>// start</search><add position="after">// added</add></operation></file></modification>';
+
+        (new ModificationRefresher($this->runtime([['status' => 1, 'xml' => $xml]])))->refresh();
+
+        $this->assertSame(['.', '..', 'keep.txt'], scandir($this->root . 'elsewhere'));
+        $this->assertSame(['.', '..', 'catalog'], scandir($this->root . 'mod'));
+        $this->assertFileExists($this->root . 'mod/catalog/menu.php');
+    }
+
     public function testFailedRebuildKeepsTheExistingFiles(): void
     {
         $refresher = new ModificationRefresher($this->runtime(null));
