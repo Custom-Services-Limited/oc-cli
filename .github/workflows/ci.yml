@@ -111,6 +111,8 @@ jobs:
         include:
           - opencart: '2.3.0.2'
             php-version: '7.4'
+            # The OpenCart 2.3 installer refuses to run without mcrypt.
+            extra-extensions: ', mcrypt'
           - opencart: '3.0.5.0'
             php-version: '8.1'
           - opencart: '4.0.2.3'
@@ -142,7 +144,7 @@ jobs:
       uses: shivammathur/setup-php@v2
       with:
         php-version: ${{ matrix.php-version }}
-        extensions: curl, gd, mbstring, mysqli, openssl, zip, zlib
+        extensions: curl, gd, mbstring, mysqli, openssl, zip, zlib${{ matrix.extra-extensions }}
         coverage: none
         tools: composer:v2
 
