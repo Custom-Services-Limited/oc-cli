@@ -12,7 +12,7 @@ Most commands support:
 - direct DB flags: `--db-host`, `--db-user`, `--db-pass`, `--db-name`, `--db-port`, `--db-prefix`, `--db-driver`
 - `--format=table|json|yaml` on commands that emit structured output
 
-Runtime-backed commands bootstrap OpenCart 3.x models and require a real OpenCart 3.x installation root. DB-native commands such as `db:info`, `db:backup`, `db:restore`, `db:check`, `db:repair`, `db:optimize`, and `db:cleanup` can run with direct DB credentials alone.
+Runtime-backed commands bootstrap the store's own models and require a real OpenCart installation root (2.3, 3.x, or 4.0.2 and newer). DB-native commands such as `db:info`, `db:backup`, `db:restore`, `db:check`, `db:repair`, `db:optimize`, and `db:cleanup` can run with direct DB credentials alone.
 
 ## Supported commands
 
@@ -191,7 +191,7 @@ Options:
 
 ### `cache:clear`
 
-Clear OpenCart cache artifacts. Requires a real OpenCart 3.x installation root.
+Clear OpenCart cache artifacts. Requires a real OpenCart installation root.
 
 ```bash
 oc cache:clear
@@ -206,7 +206,7 @@ Options:
 
 ### `cache:rebuild`
 
-Refresh the modification cache and optionally clear data, theme, and Sass cache artifacts. Requires a real OpenCart 3.x installation root.
+Refresh the modification cache and optionally clear data, theme, and Sass cache artifacts. Requires a real OpenCart installation root.
 
 ```bash
 oc cache:rebuild
@@ -217,6 +217,13 @@ oc cache:rebuild --type=all
 Options:
 
 - `--type=modification|all`
+
+Notes:
+
+- OpenCart 4.0 has no modification system. `--type=modification` fails there and `--type=all` clears the caches only.
+- On OpenCart 4.1 the modified files are written to `extension/ocmod/`.
+- Existing modified files stay in place if the rebuild fails.
+- A rebuild that starts while another one is writing waits for it and says so.
 
 ### `extension:list`
 
@@ -256,7 +263,7 @@ Options:
 Notes:
 
 - This is not a generic marketplace installer.
-- Unsupported package/version combinations fail explicitly.
+- Unsupported package/version combinations fail explicitly. OpenCart 4.0 has no modification table.
 
 ### `extension:enable`
 
@@ -274,6 +281,7 @@ Arguments:
 Notes:
 
 - Use `type:code` when enabling a disabled extension that is not already present.
+- OpenCart 4 also stores the package that provides the extension. It is detected from the store files. Use `package:type:code`, for example `opencart:shipping:flat`, when several packages provide the same extension or when you connect with database options only.
 
 ### `extension:disable`
 
@@ -291,6 +299,7 @@ Arguments:
 Notes:
 
 - Use `type:code` when multiple rows share the same code.
+- On OpenCart 4, use `package:type:code` when several packages provide the same extension. A `type:code` that matches more than one package is refused.
 
 ### `modification:list`
 
@@ -307,7 +316,7 @@ Options:
 
 ### `category:list`
 
-List categories using the OpenCart admin category model. Requires a real OpenCart 3.x installation root.
+List categories using the OpenCart admin category model. Requires a real OpenCart installation root.
 
 ```bash
 oc category:list
@@ -326,7 +335,7 @@ Options:
 
 ### `category:create`
 
-Create a category using the OpenCart admin category model. Requires a real OpenCart 3.x installation root.
+Create a category using the OpenCart admin category model. Requires a real OpenCart installation root.
 
 ```bash
 oc category:create "CLI Specials"
@@ -353,7 +362,7 @@ Options:
 
 ### `product:list`
 
-List products with filtering. Requires a real OpenCart 3.x installation root.
+List products with filtering. Requires a real OpenCart installation root.
 
 ```bash
 oc product:list
@@ -375,7 +384,7 @@ Options:
 
 ### `product:create`
 
-Create a product using positional arguments and optional metadata flags. Requires a real OpenCart 3.x installation root.
+Create a product using positional arguments and optional metadata flags. Requires a real OpenCart installation root.
 
 ```bash
 oc product:create "Demo Product" "DEMO-001" "19.99"
@@ -405,7 +414,7 @@ Options:
 
 ### `product:update`
 
-Update an existing product by loading the current OpenCart product payload, overlaying supported fields, and writing it back through the admin product model. Requires a real OpenCart 3.x installation root.
+Update an existing product by loading the current OpenCart product payload, overlaying supported fields, and writing it back through the admin product model. Requires a real OpenCart installation root.
 
 ```bash
 oc product:update 100 --price=24.99 --quantity=5
@@ -434,7 +443,7 @@ Options:
 
 ### `product:delete`
 
-Delete a product through the OpenCart admin product model. Requires a real OpenCart 3.x installation root.
+Delete a product through the OpenCart admin product model. Requires a real OpenCart installation root.
 
 ```bash
 oc product:delete 100
@@ -451,7 +460,7 @@ Options:
 
 ### `order:list`
 
-List orders using the OpenCart admin order model. Requires a real OpenCart 3.x installation root.
+List orders using the OpenCart admin order model. Requires a real OpenCart installation root.
 
 ```bash
 oc order:list
@@ -465,7 +474,7 @@ Options:
 - `--customer`
 - `--status-id`
 - `--date-added`
-- `--date-modified`
+- `--date-modified` (not available on OpenCart 4.0 and 4.1.0.0)
 - `--total`
 - `--sort=order_id|customer|order_status|date_added|date_modified|total`
 - `--order=asc|desc`
@@ -475,7 +484,7 @@ Options:
 
 ### `order:view`
 
-Show one order, including products, totals, and recent history. Requires a real OpenCart 3.x installation root.
+Show one order, including products, totals, and recent history. Requires a real OpenCart installation root.
 
 ```bash
 oc order:view 1
@@ -492,7 +501,7 @@ Options:
 
 ### `order:update-status`
 
-Add order history and update an order status through the OpenCart checkout order model. Requires a real OpenCart 3.x installation root.
+Add order history and update an order status through the OpenCart checkout order model. Requires a real OpenCart installation root.
 
 ```bash
 oc order:update-status 1 Processing
@@ -508,12 +517,12 @@ Arguments:
 Options:
 
 - `--comment`
-- `--notify`
+- `--notify` marks the history entry as notified. No email is sent.
 - `--override`
 
 ### `user:list`
 
-List admin users from the OpenCart admin user model. Requires a real OpenCart 3.x installation root.
+List admin users from the OpenCart admin user model. Requires a real OpenCart installation root.
 
 ```bash
 oc user:list
@@ -533,7 +542,7 @@ Options:
 
 ### `user:create`
 
-Create an admin user through the OpenCart admin user model. Requires a real OpenCart 3.x installation root.
+Create an admin user through the OpenCart admin user model. Requires a real OpenCart installation root.
 
 ```bash
 oc user:create cli-admin cli-admin@example.com 'StrongPass!123' --firstname=CLI --lastname=Admin
@@ -556,7 +565,7 @@ Options:
 
 ### `user:delete`
 
-Delete an admin user. The command protects the last enabled administrator-equivalent user unless `--force` is passed. Requires a real OpenCart 3.x installation root.
+Delete an admin user. The command protects the last enabled administrator-equivalent user unless `--force` is passed. Requires a real OpenCart installation root.
 
 ```bash
 oc user:delete cli-admin

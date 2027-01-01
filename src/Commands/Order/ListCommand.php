@@ -35,7 +35,7 @@ class ListCommand extends Command
 
     protected function handle()
     {
-        if (!$this->requireOpenCartThreeRuntime()) {
+        if (!$this->requireSupportedRuntime()) {
             return 1;
         }
 
@@ -55,6 +55,14 @@ class ListCommand extends Command
             return 1;
         }
 
+        $dateAdded = (string) ($this->input->getOption('date-added') ?: '');
+        $dateModified = (string) ($this->input->getOption('date-modified') ?: '');
+        $version = (string) $this->getOpenCartVersion();
+        if ($dateModified !== '' && version_compare($version, '4', '>=') && version_compare($version, '4.1.0.1', '<')) {
+            $this->io->error("OpenCart {$version} cannot filter orders by update date. Version 4.1.0.1 added it.");
+            return 1;
+        }
+
         $page = max(1, (int) $this->input->getOption('page'));
         $limit = max(1, (int) $this->input->getOption('limit'));
 
@@ -62,8 +70,12 @@ class ListCommand extends Command
             'filter_order_id' => (string) ($this->input->getOption('id') ?: ''),
             'filter_customer' => (string) ($this->input->getOption('customer') ?: ''),
             'filter_order_status_id' => (string) ($this->input->getOption('status-id') ?: ''),
-            'filter_date_added' => (string) ($this->input->getOption('date-added') ?: ''),
-            'filter_date_modified' => (string) ($this->input->getOption('date-modified') ?: ''),
+            'filter_date_added' => $dateAdded,
+            'filter_date_from' => $dateAdded,
+            'filter_date_to' => $dateAdded,
+            'filter_date_modified' => $dateModified,
+            'filter_date_modified_from' => $dateModified,
+            'filter_date_modified_to' => $dateModified,
             'filter_total' => (string) ($this->input->getOption('total') ?: ''),
             'sort' => $sortMap[$sort],
             'order' => $order,

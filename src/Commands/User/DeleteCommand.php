@@ -26,7 +26,7 @@ class DeleteCommand extends Command
 
     protected function handle()
     {
-        if (!$this->requireOpenCartThreeRuntime()) {
+        if (!$this->requireSupportedRuntime()) {
             return 1;
         }
 
@@ -62,8 +62,16 @@ class DeleteCommand extends Command
         try {
             $userModel->deleteUser((int) $user['user_id']);
         } catch (\Throwable $e) {
-            $this->io->error('Failed to delete user: ' . $e->getMessage());
-            return 1;
+            $deleted = !$userModel->getUser((int) $user['user_id']);
+
+            // OpenCart 4.0 deletes the user and then fails on a history table it never created.
+            if (!$deleted || !preg_match("~user_history' doesn't exist~", $e->getMessage())) {
+                $this->io->error(
+                    ($deleted ? 'The user was deleted, but cleaning up related records failed: '
+                        : 'Failed to delete user: ') . $e->getMessage()
+                );
+                return 1;
+            }
         }
 
         $this->io->success("User {$user['user_id']} deleted successfully.");

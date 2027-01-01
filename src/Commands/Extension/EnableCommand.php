@@ -13,6 +13,7 @@
 namespace OpenCart\CLI\Commands\Extension;
 
 use OpenCart\CLI\Command;
+use OpenCart\CLI\Support\ConfigFile;
 use OpenCart\CLI\Support\ExtensionHelper;
 use Symfony\Component\Console\Input\InputArgument;
 
@@ -58,14 +59,25 @@ class EnableCommand extends Command
             return 1;
         }
 
-        if ($this->extensionExists($db, $table, $target['type'], $target['code'])) {
+        if (!isset($target['extension']) && ExtensionHelper::hasPackageColumn($db, $table)) {
+            $package = ExtensionHelper::findPackage($this->getExtensionDir(), $target['type'], $target['code']);
+            if ($package === null) {
+                $this->io->error(
+                    "Could not tell which package provides '{$identifier}'. "
+                    . 'Use package:type:code, for example opencart:shipping:flat.'
+                );
+                return 1;
+            }
+            $target['extension'] = $package;
+        }
+
+        if (ExtensionHelper::exists($db, $table, $target)) {
             $this->io->warning("Extension '{$target['type']}:{$target['code']}' is already enabled.");
             return 0;
         }
 
         $db->query(
-            "INSERT INTO {$table} (type, code) VALUES ('" .
-            $db->escape($target['type']) . "', '" . $db->escape($target['code']) . "')"
+            "INSERT INTO {$table} SET " . ExtensionHelper::conditions($db, $target, ', ')
         );
 
         if ($db->countAffected() < 1) {
@@ -78,13 +90,10 @@ class EnableCommand extends Command
         return 0;
     }
 
-    private function extensionExists($db, $table, $type, $code)
+    private function getExtensionDir(): string
     {
-        $result = $db->query(
-            "SELECT extension_id FROM {$table} WHERE type = '" . $db->escape($type) .
-            "' AND code = '" . $db->escape($code) . "' LIMIT 1"
-        );
+        $config = $this->openCartRoot ? ConfigFile::parse($this->openCartRoot . '/config.php') : [];
 
-        return $result && $result->num_rows > 0;
+        return $config['DIR_EXTENSION'] ?? $this->openCartRoot . '/extension/';
     }
 }

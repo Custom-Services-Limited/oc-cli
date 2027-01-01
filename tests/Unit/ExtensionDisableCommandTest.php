@@ -120,7 +120,8 @@ class ExtensionDisableCommandTest extends TestCase
 
         $this->assertTrue($extensionArg->isRequired());
         $this->assertEquals(
-            'Extension identifier. Use type:code when multiple entries share a code.',
+            'Extension identifier. Use type:code when multiple entries share a code, '
+                . 'or package:type:code on OpenCart 4.',
             $extensionArg->getDescription()
         );
     }

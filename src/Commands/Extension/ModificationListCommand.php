@@ -45,6 +45,15 @@ class ModificationListCommand extends Command
             return 1;
         }
 
+        $config = $this->getOpenCartConfig();
+        if (!$this->tableExists($db, $config['db_prefix'] . 'modification')) {
+            $this->io->error(
+                'The modification table is not available for this OpenCart installation. '
+                . 'OpenCart 4.0 has no modification system.'
+            );
+            return 1;
+        }
+
         $modifications = $this->getModifications($db);
 
         if (empty($modifications)) {

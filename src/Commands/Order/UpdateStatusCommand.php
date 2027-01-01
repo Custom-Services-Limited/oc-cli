@@ -3,6 +3,7 @@
 namespace OpenCart\CLI\Commands\Order;
 
 use OpenCart\CLI\Command;
+use OpenCart\CLI\Support\ModelMethods;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputOption;
 
@@ -29,7 +30,7 @@ class UpdateStatusCommand extends Command
 
     protected function handle()
     {
-        if (!$this->requireOpenCartThreeRuntime()) {
+        if (!$this->requireSupportedRuntime()) {
             return 1;
         }
 
@@ -53,15 +54,36 @@ class UpdateStatusCommand extends Command
             return 1;
         }
 
+        // OpenCart 2 emails the customer from inside the model, later versions do it from events.
+        $emailsInline = version_compare((string) $this->getOpenCartVersion(), '3', '<');
+        if ($emailsInline && (int) $order['order_status_id'] === 0) {
+            $this->io->error(
+                "Order {$orderId} was never confirmed. Confirm it in the admin so the customer gets the order email."
+            );
+            return 1;
+        }
+
+        $notify = (bool) $this->input->getOption('notify');
+
         try {
             $catalogRuntime->registry()->get('load')->language('account/order');
-            $orderModel->addOrderHistory(
+            ModelMethods::call(
+                $orderModel,
+                ['addOrderHistory', 'addHistory'],
                 $orderId,
                 $statusId,
                 (string) $this->input->getOption('comment'),
-                (bool) $this->input->getOption('notify'),
+                $notify && !$emailsInline,
                 (bool) $this->input->getOption('override')
             );
+
+            // The history row is the last one OpenCart 2 inserts on this connection.
+            if ($notify && $emailsInline) {
+                $catalogRuntime->database()->query(
+                    "UPDATE `" . $catalogRuntime->getDatabasePrefix() . "order_history` SET notify = '1' "
+                    . "WHERE order_history_id = LAST_INSERT_ID() AND order_id = '" . $orderId . "'"
+                );
+            }
         } catch (\Throwable $e) {
             $this->io->error('Failed to update order status: ' . $e->getMessage());
             return 1;

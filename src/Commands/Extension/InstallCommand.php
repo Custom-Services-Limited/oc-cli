@@ -53,14 +53,10 @@ class InstallCommand extends Command
         $config = $this->getOpenCartConfig();
         $table = $config['db_prefix'] . 'modification';
         if (!$this->tableExists($db, $table)) {
-            $version = $this->getOpenCartVersion();
-            $message = 'The modification table is not available for this OpenCart installation.';
-
-            if ($version && version_compare($version, '4.0.0', '>=')) {
-                $message .= ' OpenCart 4 package import is not supported in this v1 stabilization pass.';
-            }
-
-            $this->io->error($message);
+            $this->io->error(
+                'The modification table is not available for this OpenCart installation. '
+                . 'OpenCart 4.0 has no modification system.'
+            );
             return 1;
         }
 
@@ -157,9 +153,14 @@ class InstallCommand extends Command
             throw new \RuntimeException("A modification with code '{$modification['code']}' is already installed.");
         }
 
+        // OpenCart 3 and newer require the ID of the uploaded package, which a plain XML import does not have.
+        $column = $db->query("SHOW COLUMNS FROM {$table} LIKE 'extension_install_id'");
+        $hasInstallId = $column && $column->num_rows > 0;
+
         $status = $activate ? 1 : 0;
         $db->query(
-            "INSERT INTO {$table} (name, code, author, version, link, xml, status, date_added) VALUES (" .
+            "INSERT INTO {$table} (" . ($hasInstallId ? 'extension_install_id, ' : '') .
+            "name, code, author, version, link, xml, status, date_added) VALUES (" . ($hasInstallId ? '0, ' : '') .
             "'" . $db->escape($modification['name']) . "', " .
             "'{$code}', " .
             "'" . $db->escape($modification['author']) . "', " .

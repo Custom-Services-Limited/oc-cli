@@ -287,8 +287,9 @@ XML
         };
         $runtime = $this->getMockBuilder(OpenCartRuntime::class)
             ->disableOriginalConstructor()
-            ->onlyMethods(['model', 'registry', 'database'])
+            ->onlyMethods(['model', 'registry', 'database', 'getDatabasePrefix'])
             ->getMock();
+        $runtime->method('getDatabasePrefix')->willReturn('oc_');
         $runtime->method('model')->willReturn($productModel);
         $runtime->method('registry')->willReturn(new class {
             public function get($key)
@@ -323,7 +324,7 @@ XML
                 parent::__construct();
                 $this->runtime = $runtime;
             }
-            protected function requireOpenCartThreeRuntime(): bool
+            protected function requireSupportedRuntime(): bool
             {
                 return true;
             }
@@ -411,7 +412,7 @@ XML
                 parent::__construct();
                 $this->runtime = $runtime;
             }
-            protected function requireOpenCartThreeRuntime(): bool
+            protected function requireSupportedRuntime(): bool
             {
                 return true;
             }

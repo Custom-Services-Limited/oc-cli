@@ -65,10 +65,22 @@ Registered OpenCart-focused commands in this repository:
 - MySQL or MariaDB access for the target OpenCart database
 - A real OpenCart installation root for runtime-backed commands
 
+## Supported OpenCart versions
+
+| OpenCart | `cache`, `category`, `order`, `product` and `user` | `db`, `extension` and `core` | Modifications |
+| --- | --- | --- | --- |
+| 2.0 to 2.2 | no | yes | import and list |
+| 2.3 | yes | yes | yes |
+| 3.x | yes | yes | yes |
+| 4.0.2 and newer 4.0 | yes | yes | OpenCart 4.0 has none |
+| 4.1 | yes | yes | yes |
+
+Commands that a version does not support stop with a message and change nothing. The end-to-end tests run on 2.3.0.2, 3.0.5.0, 4.0.2.3 and 4.1.0.4.
+
 ## Support notes
 
 - OC-CLI reads OpenCart connection details from `config.php` and related installation files, or from direct DB flags such as `--db-host`, `--db-user`, and `--db-name`.
-- Runtime-backed commands bootstrap real OpenCart 3.x models and cache paths. These commands require `--opencart-root=/path/to/opencart` or execution from inside a real OpenCart 3.x installation root:
+- Runtime-backed commands bootstrap the store's own models and cache paths. These commands require `--opencart-root=/path/to/opencart` or execution from inside a real OpenCart installation root:
   - `cache:*`
   - `category:*`
   - `order:*`
@@ -103,7 +115,7 @@ chmod +x bin/oc
 
 ## Quick start
 
-Run inside a real OpenCart 3.x root:
+Run inside a real OpenCart root:
 
 ```bash
 oc core:version

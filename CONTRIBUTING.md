@@ -42,8 +42,10 @@ OC-CLI has a comprehensive testing suite. All contributions must include appropr
 # Run all tests
 composer test
 
-# Run the real OpenCart 3.0.5.0 end-to-end harness
+# Run the end-to-end harness on OpenCart 3.0.5.0, or on another version listed in fixtures/opencart.
+# Use a PHP version that the chosen OpenCart supports, 8.1 or newer for OpenCart 4.1.
 composer test:e2e
+OC_E2E_VERSION=4.1.0.4 composer test:e2e
 
 # Run only unit tests
 composer test:unit

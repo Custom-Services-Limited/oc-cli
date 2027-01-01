@@ -37,7 +37,7 @@ class ListCommand extends Command
 
     protected function handle()
     {
-        if (!$this->requireOpenCartThreeRuntime()) {
+        if (!$this->requireSupportedRuntime()) {
             return 1;
         }
 
@@ -58,8 +58,10 @@ class ListCommand extends Command
         $limit = max(1, (int) $this->input->getOption('limit'));
         $groupId = $this->input->getOption('group');
 
+        // OpenCart 4.1 joins other tables and only accepts the qualified date column.
+        $joinsTables = version_compare((string) $this->getOpenCartVersion(), '4.1', '>=');
         $users = $this->getAdminRuntime()->model('user/user')->getUsers([
-            'sort' => $sort,
+            'sort' => $sort === 'date_added' && $joinsTables ? 'u.date_added' : $sort,
             'order' => $order,
             'start' => ($page - 1) * $limit,
             'limit' => $limit,

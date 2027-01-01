@@ -33,7 +33,7 @@ class UpdateCommand extends Command
 
     protected function handle()
     {
-        if (!$this->requireOpenCartThreeRuntime()) {
+        if (!$this->requireSupportedRuntime()) {
             return 1;
         }
 
@@ -50,7 +50,6 @@ class UpdateCommand extends Command
 
         $runtime = $this->getAdminRuntime();
         $builder = new ProductPayloadBuilder($runtime);
-        $productModel = $builder->productModel();
         $payload = $builder->loadEditablePayload($productId);
 
         if ($payload === null) {
@@ -58,7 +57,7 @@ class UpdateCommand extends Command
             return 1;
         }
 
-        if (isset($updates['model']) && $this->modelExists($productModel, (string) $updates['model'], $productId)) {
+        if (isset($updates['model']) && $builder->modelExists((string) $updates['model'], $productId)) {
             $this->io->error("Product model '{$updates['model']}' is already in use.");
             return 1;
         }
@@ -66,7 +65,7 @@ class UpdateCommand extends Command
         $payload = $builder->applyUpdates($payload, $updates);
 
         try {
-            $productModel->editProduct($productId, $payload);
+            $builder->save($productId, $payload);
         } catch (\Throwable $e) {
             $this->io->error('Failed to update product: ' . $e->getMessage());
             return 1;
@@ -128,26 +127,6 @@ class UpdateCommand extends Command
             'description' => $this->input->getOption('description'),
             'meta_title' => $this->input->getOption('meta-title'),
         ];
-    }
-
-    /**
-     * @param mixed $productModel
-     */
-    private function modelExists($productModel, string $model, int $excludeProductId): bool
-    {
-        $products = $productModel->getProducts([
-            'filter_model' => $model,
-            'start' => 0,
-            'limit' => 5,
-        ]);
-
-        foreach ($products as $product) {
-            if ((string) $product['model'] === $model && (int) $product['product_id'] !== $excludeProductId) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**

@@ -30,7 +30,7 @@ class CreateCommand extends Command
 
     protected function handle()
     {
-        if (!$this->requireOpenCartThreeRuntime()) {
+        if (!$this->requireSupportedRuntime()) {
             return 1;
         }
 
@@ -84,6 +84,7 @@ class CreateCommand extends Command
 
         $keyword = trim((string) ($this->input->getOption('keyword') ?: ''));
         if ($keyword !== '') {
+            $payload['keyword'] = $keyword;
             $payload['category_seo_url'] = [
                 0 => [
                     $languageId => $keyword,

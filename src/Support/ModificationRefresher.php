@@ -17,14 +17,12 @@ class ModificationRefresher
     }
 
     /**
+     * @param callable|null $onWait Called when another rebuild has to finish first
      * @return array<string, int>
      */
-    public function refresh(): array
+    public function refresh(?callable $onWait = null): array
     {
-        $modificationDir = $this->runtime->getModificationDir();
-        $this->clearModificationDirectory();
-
-        $modificationModel = $this->runtime->model('setting/modification');
+        $modificationModel = $this->runtime->model((string) $this->modelRoute());
         $xmlSources = [];
         $systemModificationFile = $this->runtime->getSystemDir() . 'modification.xml';
 
@@ -32,7 +30,7 @@ class ModificationRefresher
             $xmlSources[] = (string) file_get_contents($systemModificationFile);
         }
 
-        $systemOcmods = glob($this->runtime->getSystemDir() . '*.ocmod.xml') ?: [];
+        $systemOcmods = glob(GlobPath::escape($this->runtime->getSystemDir()) . '*.ocmod.xml') ?: [];
         foreach ($systemOcmods as $file) {
             $xmlSources[] = (string) file_get_contents($file);
         }
@@ -72,13 +70,7 @@ class ModificationRefresher
                 $patterns = explode('|', str_replace("\\", '/', $fileNode->getAttribute('path')));
 
                 foreach ($patterns as $pattern) {
-                    $sourcePattern = $this->resolveSourcePattern($pattern);
-                    if ($sourcePattern === null) {
-                        continue;
-                    }
-
-                    $matchedFiles = glob($sourcePattern, GLOB_BRACE) ?: [];
-                    foreach ($matchedFiles as $matchedFile) {
+                    foreach ($this->matchFiles($pattern) as $matchedFile) {
                         $key = $this->createModificationKey($matchedFile);
                         if ($key === null) {
                             continue;
@@ -114,21 +106,10 @@ class ModificationRefresher
             $log[] = '----------------------------------------------------------------';
         }
 
-        $written = 0;
-        foreach ($modification as $key => $value) {
-            if (!isset($original[$key]) || $original[$key] === $value) {
-                continue;
-            }
-
-            $targetPath = $modificationDir . $key;
-            $targetDir = dirname($targetPath);
-            if (!is_dir($targetDir)) {
-                mkdir($targetDir, 0777, true);
-            }
-
-            file_put_contents($targetPath, $value);
-            $written++;
-        }
+        $files = array_filter($modification, static function (string $value, string $key) use ($original): bool {
+            return isset($original[$key]) && $original[$key] !== $value;
+        }, ARRAY_FILTER_USE_BOTH);
+        $this->replaceFiles($files, $onWait);
 
         $logFile = $this->runtime->getLogsDir() . 'ocmod.log';
         if (!is_dir(dirname($logFile))) {
@@ -138,85 +119,185 @@ class ModificationRefresher
 
         return [
             'processed_modifications' => $processed,
-            'written_files' => $written,
+            'written_files' => count($files),
         ];
     }
 
     /**
-     * @return int
+     * OpenCart 4.0 has no modification system.
      */
-    public function clearModificationDirectory(): int
+    public function isSupported(): bool
     {
+        return $this->modelRoute() !== null;
+    }
+
+    private function modelRoute(): ?string
+    {
+        foreach (['setting/modification', 'extension/modification'] as $route) {
+            if (is_file($this->runtime->getAdminDir() . 'model/' . $route . '.php')) {
+                return $route;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Expand {a,b} here because GLOB_BRACE is missing on musl systems such as Alpine Linux.
+     *
+     * @return string[]
+     */
+    private function matchFiles(string $pattern): array
+    {
+        if (!preg_match('~^(.*)\{([^{}]*)\}(.*)$~s', $pattern, $parts)) {
+            $sourcePattern = $this->resolveSourcePattern($pattern);
+
+            return $sourcePattern !== null ? (glob($sourcePattern) ?: []) : [];
+        }
+
         $files = [];
-        $path = [$this->runtime->getModificationDir() . '*'];
+        foreach (explode(',', $parts[2]) as $option) {
+            $files = array_merge($files, $this->matchFiles($parts[1] . $option . $parts[3]));
+        }
 
-        while (count($path) !== 0) {
-            $next = array_shift($path);
-            foreach (glob($next) ?: [] as $file) {
-                if (is_dir($file)) {
-                    $path[] = $file . '/*';
+        return array_values(array_unique($files));
+    }
+
+    /**
+     * Write every file to a staging directory first, then swap it in. Any failure leaves the old files in place.
+     * Both working directories live inside the modification directory, so each move is a plain rename.
+     *
+     * @param array<string, string> $files
+     */
+    private function replaceFiles(array $files, ?callable $onWait): void
+    {
+        $current = $this->runtime->getModificationDir();
+        $staged = $current . '.new/';
+        $previous = $current . '.old/';
+        $moved = [];
+
+        // Overlapping rebuilds would delete each other's working directories. The lock ends with this method.
+        $this->createDirectory($current);
+        $lock = @fopen($current . '.lock', 'c');
+        if (!$lock) {
+            throw new \RuntimeException('Could not lock ' . $current);
+        }
+        if (!flock($lock, LOCK_EX | LOCK_NB)) {
+            if ($onWait) {
+                $onWait();
+            }
+            if (!flock($lock, LOCK_EX)) {
+                throw new \RuntimeException('Could not lock ' . $current);
+            }
+        }
+
+        try {
+            $this->createEmptyDirectory($staged);
+            foreach ($files as $key => $content) {
+                $this->createDirectory(dirname($staged . $key));
+                if (@file_put_contents($staged . $key, $content) !== strlen($content)) {
+                    throw new \RuntimeException('Could not write ' . $staged . $key);
                 }
-                $files[] = $file;
             }
+
+            $this->createEmptyDirectory($previous);
+            foreach ([[$current, $previous], [$staged, $current]] as [$from, $to]) {
+                foreach (glob(GlobPath::escape($from) . '*') ?: [] as $path) {
+                    $target = $to . basename($path);
+                    if ($path === $current . 'index.html') {
+                        continue;
+                    }
+                    if (!@rename($path, $target)) {
+                        throw new \RuntimeException("Could not move {$path} to {$target}");
+                    }
+                    $moved[$target] = $path;
+                }
+            }
+        } catch (\RuntimeException $e) {
+            foreach (array_reverse($moved, true) as $target => $path) {
+                rename($target, $path);
+            }
+            $this->deleteTree($staged);
+            // Only removes it when empty, in case a file could not be moved back.
+            @rmdir($previous);
+
+            throw $e;
         }
 
-        rsort($files);
+        $this->deleteTree($staged);
+        $this->deleteTree($previous);
+    }
 
-        $deleted = 0;
-        foreach ($files as $file) {
-            if ($file === $this->runtime->getModificationDir() . 'index.html') {
-                continue;
-            }
+    /**
+     * mkdir() fails when anything is at the path, including a link created after the cleanup.
+     */
+    private function createEmptyDirectory(string $path): void
+    {
+        $this->deleteTree($path);
+        if (!@mkdir(rtrim($path, '/'), 0777)) {
+            throw new \RuntimeException('Could not create directory ' . $path);
+        }
+    }
 
-            if (is_file($file)) {
-                unlink($file);
-                $deleted++;
-            } elseif (is_dir($file)) {
-                rmdir($file);
+    private function createDirectory(string $path): void
+    {
+        if (!is_dir($path) && !@mkdir($path, 0777, true) && !is_dir($path)) {
+            throw new \RuntimeException('Could not create directory ' . $path);
+        }
+    }
+
+    private function deleteTree(string $path): void
+    {
+        $path = rtrim($path, '/');
+        if (is_link($path)) {
+            // Remove the link itself and never touch what it points to.
+            if (!@unlink($path)) {
+                throw new \RuntimeException('Could not remove the link ' . $path);
             }
+            return;
         }
 
-        return $deleted;
+        if (!is_dir($path)) {
+            return;
+        }
+
+        foreach (array_diff(scandir($path) ?: [], ['.', '..']) as $name) {
+            $child = $path . '/' . $name;
+            is_dir($child) && !is_link($child) ? $this->deleteTree($child) : @unlink($child);
+        }
+        @rmdir($path);
     }
 
     private function resolveSourcePattern(string $pattern): ?string
     {
-        $pattern = ltrim($pattern, '/');
+        [$area, $path] = array_pad(explode('/', ltrim($pattern, '/'), 2), 2, '');
+        $directory = $this->sourceDirectories()[$area] ?? null;
 
-        if (strpos($pattern, 'catalog/') === 0) {
-            return $this->runtime->getOpenCartRoot() . '/catalog/' . substr($pattern, 8);
-        }
+        return $directory !== null && $path !== '' ? GlobPath::escape($directory) . $path : null;
+    }
 
-        if (strpos($pattern, 'admin/') === 0) {
-            return $this->runtime->getOpenCartRoot() . '/admin/' . substr($pattern, 6);
-        }
-
-        if (strpos($pattern, 'system/') === 0) {
-            return $this->runtime->getSystemDir() . substr($pattern, 7);
+    private function createModificationKey(string $file): ?string
+    {
+        foreach ($this->sourceDirectories() as $area => $directory) {
+            if (strpos($file, $directory) === 0) {
+                return $area . '/' . substr($file, strlen($directory));
+            }
         }
 
         return null;
     }
 
-    private function createModificationKey(string $file): ?string
+    /**
+     * @return array<string, string>
+     */
+    private function sourceDirectories(): array
     {
-        $systemDir = $this->runtime->getSystemDir();
-        $catalogDir = $this->runtime->getOpenCartRoot() . '/catalog/';
-        $adminDir = $this->runtime->getOpenCartRoot() . '/admin/';
-
-        if (strpos($file, $catalogDir) === 0) {
-            return 'catalog/' . substr($file, strlen($catalogDir));
-        }
-
-        if (strpos($file, $adminDir) === 0) {
-            return 'admin/' . substr($file, strlen($adminDir));
-        }
-
-        if (strpos($file, $systemDir) === 0) {
-            return 'system/' . substr($file, strlen($systemDir));
-        }
-
-        return null;
+        return [
+            'catalog' => $this->runtime->getCatalogDir(),
+            'admin' => $this->runtime->getAdminDir(),
+            'system' => $this->runtime->getSystemDir(),
+            'extension' => $this->runtime->getExtensionDir(),
+        ];
     }
 
     /**

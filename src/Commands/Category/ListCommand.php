@@ -24,7 +24,7 @@ class ListCommand extends Command
 
     protected function handle()
     {
-        if (!$this->requireOpenCartThreeRuntime()) {
+        if (!$this->requireSupportedRuntime()) {
             return 1;
         }
 
@@ -43,8 +43,10 @@ class ListCommand extends Command
         $page = max(1, (int) $this->input->getOption('page'));
         $limit = max(1, (int) $this->input->getOption('limit'));
 
+        $name = (string) ($this->input->getOption('name') ?: '');
         $rows = $this->getAdminRuntime()->model('catalog/category')->getCategories([
-            'filter_name' => (string) ($this->input->getOption('name') ?: ''),
+            // OpenCart 4.0 matches the whole name unless the wildcards are passed in.
+            'filter_name' => $name !== '' ? '%' . $name . '%' : '',
             'sort' => $sortMap[$sort],
             'order' => $order,
             'start' => ($page - 1) * $limit,

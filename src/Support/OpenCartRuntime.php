@@ -10,22 +10,22 @@ class OpenCartRuntime
     /**
      * @var string
      */
-    private $openCartRoot;
+    protected $openCartRoot;
 
     /**
      * @var string
      */
-    private $scope;
+    protected $scope;
 
     /**
      * @var array<string, mixed>
      */
-    private $config;
+    protected $config;
 
     /**
      * @var object|null
      */
-    private $registry;
+    protected $registry;
 
     /**
      * @var object|null
@@ -84,7 +84,7 @@ class OpenCartRuntime
         $registry->set('event', new \Event($registry));
         $registry->set('db', $this->database());
         $registry->set('cache', new \Cache($config->get('cache_engine'), (int) $config->get('cache_expire')));
-        $registry->set('request', $this->createRequest());
+        $registry->set('request', $this->prepareRequest(new \Request()));
         $registry->set('response', new \stdClass());
         $registry->set('session', (object) ['data' => []]);
 
@@ -92,7 +92,7 @@ class OpenCartRuntime
         $registry->set('load', $loader);
 
         $this->loadSettings($registry);
-        $this->configureLanguage($registry, $loader);
+        $this->configureLanguage($registry);
 
         $this->registry = $registry;
 
@@ -108,27 +108,8 @@ class OpenCartRuntime
             return $this->database;
         }
 
-        $this->loadCoreClasses();
         $this->defineConstants();
-
-        require_once $this->getSystemDir() . 'library/db.php';
-        $driver = $this->config['db_driver'] ?: 'mysqli';
-        $driverFile = $this->getSystemDir() . 'library/db/' . $driver . '.php';
-
-        if (!is_file($driverFile)) {
-            throw new \RuntimeException('OpenCart database driver not found: ' . $driverFile);
-        }
-
-        require_once $driverFile;
-
-        $this->database = new \DB(
-            $driver,
-            (string) $this->config['db_hostname'],
-            (string) $this->config['db_username'],
-            (string) $this->config['db_password'],
-            (string) $this->config['db_database'],
-            (int) $this->config['db_port']
-        );
+        $this->database = OpenCartDatabase::connect($this->getSystemDir(), $this->config);
 
         return $this->database;
     }
@@ -153,12 +134,10 @@ class OpenCartRuntime
             return $this->definitionCache;
         }
 
-        $catalog = $this->parseConfigFile($this->openCartRoot . '/config.php');
-        $admin = $this->parseConfigFile($this->openCartRoot . '/admin/config.php');
-
+        $admin = ConfigFile::findAdmin($this->openCartRoot) ?: $this->openCartRoot . '/admin/config.php';
         $this->definitionCache = [
-            'catalog' => $catalog,
-            'admin' => $admin,
+            'catalog' => ConfigFile::parse($this->openCartRoot . '/config.php'),
+            'admin' => ConfigFile::parse($admin, '/' . basename(dirname($admin)) . '/'),
         ];
 
         return $this->definitionCache;
@@ -166,14 +145,7 @@ class OpenCartRuntime
 
     public function getSystemDir(): string
     {
-        $definitions = $this->getDefinitionConstants();
-        $source = $definitions[$this->scope];
-
-        if (!empty($source['DIR_SYSTEM'])) {
-            return rtrim((string) $source['DIR_SYSTEM'], '/\\') . '/';
-        }
-
-        return $this->openCartRoot . '/system/';
+        return $this->directory($this->scope, 'DIR_SYSTEM', $this->openCartRoot . '/system/');
     }
 
     public function getOpenCartRoot(): string
@@ -188,93 +160,56 @@ class OpenCartRuntime
 
     public function getApplicationDir(): string
     {
-        $definitions = $this->getDefinitionConstants();
-        $source = $definitions[$this->scope];
+        return $this->directory($this->scope, 'DIR_APPLICATION', $this->openCartRoot . '/' . $this->scope . '/');
+    }
 
-        if (!empty($source['DIR_APPLICATION'])) {
-            return rtrim((string) $source['DIR_APPLICATION'], '/\\') . '/';
-        }
+    public function getAdminDir(): string
+    {
+        return $this->directory('admin', 'DIR_APPLICATION', $this->openCartRoot . '/admin/');
+    }
 
-        return $this->openCartRoot . '/' . $this->scope . '/';
+    public function getCatalogDir(): string
+    {
+        return $this->directory('catalog', 'DIR_APPLICATION', $this->openCartRoot . '/catalog/');
+    }
+
+    public function getExtensionDir(): string
+    {
+        return $this->directory('catalog', 'DIR_EXTENSION', $this->openCartRoot . '/extension/');
     }
 
     public function getLanguageDir(): string
     {
-        $definitions = $this->getDefinitionConstants();
-        $source = $definitions[$this->scope];
-
-        if (!empty($source['DIR_LANGUAGE'])) {
-            return rtrim((string) $source['DIR_LANGUAGE'], '/\\') . '/';
-        }
-
-        return $this->getApplicationDir() . 'language/';
+        return $this->directory($this->scope, 'DIR_LANGUAGE', $this->getApplicationDir() . 'language/');
     }
 
     public function getCacheDir(): string
     {
-        $definitions = $this->getDefinitionConstants();
-        $catalog = $definitions['catalog'];
-
-        if (!empty($catalog['DIR_CACHE'])) {
-            return rtrim((string) $catalog['DIR_CACHE'], '/\\') . '/';
-        }
-
-        return $this->openCartRoot . '/system/storage/cache/';
+        return $this->directory('catalog', 'DIR_CACHE', $this->openCartRoot . '/system/storage/cache/');
     }
 
+    /**
+     * OpenCart 4 writes modified files to an "ocmod" extension instead of a storage directory.
+     */
     public function getModificationDir(): string
     {
-        $definitions = $this->getDefinitionConstants();
-        $catalog = $definitions['catalog'];
+        $fallback = isset($this->getDefinitionConstants()['catalog']['DIR_EXTENSION'])
+            ? $this->getExtensionDir() . 'ocmod/'
+            : $this->openCartRoot . '/system/storage/modification/';
 
-        if (!empty($catalog['DIR_MODIFICATION'])) {
-            return rtrim((string) $catalog['DIR_MODIFICATION'], '/\\') . '/';
-        }
-
-        return $this->openCartRoot . '/system/storage/modification/';
+        return $this->directory('catalog', 'DIR_MODIFICATION', $fallback);
     }
 
     public function getLogsDir(): string
     {
-        $definitions = $this->getDefinitionConstants();
-        $catalog = $definitions['catalog'];
-
-        if (!empty($catalog['DIR_LOGS'])) {
-            return rtrim((string) $catalog['DIR_LOGS'], '/\\') . '/';
-        }
-
-        return $this->openCartRoot . '/system/storage/logs/';
+        return $this->directory('catalog', 'DIR_LOGS', $this->openCartRoot . '/system/storage/logs/');
     }
 
-    /**
-     * @return array<string, string>
-     */
-    private function parseConfigFile(string $path): array
+    private function directory(string $scope, string $constant, string $fallback): string
     {
-        if (!is_file($path)) {
-            throw new \RuntimeException('OpenCart config file not found: ' . $path);
-        }
+        $value = $this->getDefinitionConstants()[$scope][$constant] ?? '';
 
-        $content = (string) file_get_contents($path);
-        preg_match_all(
-            '/define\s*\(\s*[\'"]([A-Z0-9_]+)[\'"]\s*,\s*(?:[\'"]([^\'"]*)[\'"]|([0-9]+)|\s*(true|false))\s*\)/i',
-            $content,
-            $matches,
-            PREG_SET_ORDER
-        );
-
-        $constants = [];
-        foreach ($matches as $match) {
-            if ($match[2] !== '') {
-                $constants[$match[1]] = $match[2];
-            } elseif ($match[3] !== '') {
-                $constants[$match[1]] = $match[3];
-            } else {
-                $constants[$match[1]] = strtolower($match[4]) === 'true' ? '1' : '';
-            }
-        }
-
-        return $constants;
+        return $value !== '' ? rtrim((string) preg_replace('~(?<!^)/{2,}~', '/', $value), '/\\') . '/' : $fallback;
     }
 
     /**
@@ -293,19 +228,21 @@ class OpenCartRuntime
      */
     private function loadScopeConfig(): array
     {
-        $definitions = $this->getDefinitionConstants();
-        $scopeDefinitions = $definitions[$this->scope];
-
-        foreach ($scopeDefinitions as $name => $value) {
-            if (!defined($name)) {
-                define($name, $value);
-            }
-        }
+        $this->defineScopeConstants();
 
         $_ = [];
         require $this->getSystemDir() . 'config/' . $this->scope . '.php';
 
         return $_;
+    }
+
+    protected function defineScopeConstants(): void
+    {
+        foreach ($this->getDefinitionConstants()[$this->scope] as $name => $value) {
+            if (!defined($name)) {
+                define($name, $value);
+            }
+        }
     }
 
     private function loadCoreClasses(): void
@@ -333,7 +270,7 @@ class OpenCartRuntime
         $loaded = true;
     }
 
-    private function defineConstants(): void
+    protected function defineConstants(): void
     {
         if (!defined('DB_PREFIX')) {
             define('DB_PREFIX', $this->config['db_prefix']);
@@ -349,11 +286,11 @@ class OpenCartRuntime
     }
 
     /**
+     * @param object $request
      * @return object
      */
-    private function createRequest()
+    protected function prepareRequest($request)
     {
-        $request = new \Request();
         $request->server['REMOTE_ADDR'] = $request->server['REMOTE_ADDR'] ?? '127.0.0.1';
         $request->server['HTTPS'] = $request->server['HTTPS'] ?? false;
         $request->server['HTTP_HOST'] = $request->server['HTTP_HOST'] ?? 'localhost';
@@ -364,7 +301,7 @@ class OpenCartRuntime
         return $request;
     }
 
-    private function loadSettings($registry): void
+    protected function loadSettings($registry): void
     {
         $db = $registry->get('db');
         $config = $registry->get('config');
@@ -401,38 +338,43 @@ class OpenCartRuntime
         }
     }
 
-    private function configureLanguage($registry, OpenCartModelLoader $loader): void
+    private function configureLanguage($registry): void
     {
-        $config = $registry->get('config');
-        $languageCode = $this->scope === self::SCOPE_ADMIN
-            ? (string) ($config->get('config_admin_language') ?: 'en-gb')
-            : (string) ($config->get('config_language') ?: 'en-gb');
-
+        $languageCode = $this->resolveLanguageCode($registry->get('config'));
         $language = new OpenCartLanguage($this->getLanguageDir(), $languageCode);
         $language->load($languageCode);
         $registry->set('language', $language);
+        $this->setLanguageId($registry);
+    }
 
-        $languageRoute = $this->scope === self::SCOPE_ADMIN
-            ? 'localisation/language'
-            : 'localisation/language';
+    /**
+     * The setting names differ between OpenCart 2 and 3, 4.0 and 4.1.
+     *
+     * @param object $config
+     */
+    protected function resolveLanguageCode($config): string
+    {
+        $keys = $this->scope === self::SCOPE_ADMIN
+            ? ['config_language_admin', 'config_admin_language']
+            : ['config_language_catalog', 'config_language'];
 
-        $loader->model($languageRoute);
-        $languageModel = $registry->get('model_' . str_replace('/', '_', $languageRoute));
+        return (string) ($config->get($keys[0]) ?: $config->get($keys[1]) ?: 'en-gb');
+    }
 
-        if ($this->scope === self::SCOPE_ADMIN) {
-            $query = $registry->get('db')->query(
-                "SELECT * FROM `" . $this->getDatabasePrefix() . "language` WHERE code = '" .
-                $registry->get('db')->escape($languageCode) . "'"
-            );
+    /**
+     * @param object $registry
+     */
+    protected function setLanguageId($registry): void
+    {
+        $config = $registry->get('config');
+        $db = $registry->get('db');
+        $query = $db->query(
+            "SELECT language_id FROM `" . $this->getDatabasePrefix() . "language` WHERE code = '"
+            . $db->escape($this->resolveLanguageCode($config)) . "'"
+        );
 
-            if ($query->num_rows) {
-                $config->set('config_language_id', (int) $query->row['language_id']);
-            }
-        } else {
-            $languages = $languageModel->getLanguages();
-            if (isset($languages[$languageCode])) {
-                $config->set('config_language_id', (int) $languages[$languageCode]['language_id']);
-            }
+        if ($query->num_rows) {
+            $config->set('config_language_id', (int) $query->row['language_id']);
         }
     }
 }

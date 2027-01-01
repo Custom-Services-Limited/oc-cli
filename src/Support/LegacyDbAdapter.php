@@ -56,6 +56,7 @@ class LegacyDbAdapter
             throw new Exception($connection->connect_error ?: 'Connection failed');
         }
 
+        $connection->set_charset('utf8mb4');
         $this->connection = $connection;
     }
 
