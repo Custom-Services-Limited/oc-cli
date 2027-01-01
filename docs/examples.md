@@ -2,7 +2,7 @@
 
 ## Basic inspection
 
-Run runtime-backed commands from a real OpenCart 3.x root:
+Run runtime-backed commands from a real OpenCart root (2.3, 3.x, or 4.0.2 and newer):
 
 ```bash
 oc core:version
@@ -90,7 +90,7 @@ oc db:cleanup --format=yaml
 
 ## Cache maintenance
 
-These commands require a real OpenCart 3.x installation root.
+These commands require a real OpenCart installation root.
 
 Clear specific cache types:
 
@@ -140,7 +140,7 @@ oc modification:list
 
 ## Categories
 
-These commands require a real OpenCart 3.x installation root.
+These commands require a real OpenCart installation root.
 
 List categories:
 
@@ -247,7 +247,7 @@ oc product:delete 100 --force
 
 ## Orders
 
-These commands require a real OpenCart 3.x installation root.
+These commands require a real OpenCart installation root.
 
 List and inspect orders:
 
@@ -267,7 +267,7 @@ oc order:update-status 1 Complete --comment="Released for fulfillment" --overrid
 
 ## Admin users
 
-These commands manage admin users, not storefront customers. They require a real OpenCart 3.x installation root.
+These commands manage admin users, not storefront customers. They require a real OpenCart installation root.
 
 List users:
 

@@ -24,7 +24,7 @@ class ListCommand extends Command
 
     protected function handle()
     {
-        if (!$this->requireOpenCartThreeRuntime()) {
+        if (!$this->requireSupportedRuntime()) {
             return 1;
         }
 
@@ -59,7 +59,8 @@ class ListCommand extends Command
         $filterData = [
             'filter_name' => '',
             'filter_model' => '',
-            'filter_status' => $status === 'all' ? '' : ($status === 'enabled' ? 1 : 0),
+            // OpenCart 2.3 reads an empty string as disabled.
+            'filter_status' => $status === 'all' ? null : ($status === 'enabled' ? 1 : 0),
             'start' => 0,
             'limit' => $limit,
             'sort' => 'pd.name',

@@ -3,6 +3,7 @@
 namespace OpenCart\CLI\Commands\Cache;
 
 use OpenCart\CLI\Command;
+use OpenCart\CLI\Support\CacheCleaner;
 use OpenCart\CLI\Support\ModificationRefresher;
 use Symfony\Component\Console\Input\InputOption;
 
@@ -20,7 +21,7 @@ class RebuildCommand extends Command
 
     protected function handle()
     {
-        if (!$this->requireOpenCartThreeRuntime()) {
+        if (!$this->requireSupportedRuntime()) {
             return 1;
         }
 
@@ -32,18 +33,26 @@ class RebuildCommand extends Command
 
         $adminRuntime = $this->getAdminRuntime();
         $refresher = new ModificationRefresher($adminRuntime);
+        $supported = $refresher->isSupported();
+
+        if (!$supported && $type === 'modification') {
+            $this->io->error('This OpenCart version has no modification system, so there is nothing to rebuild.');
+            return 1;
+        }
 
         try {
-            $result = $refresher->refresh();
+            $result = $supported
+                ? $refresher->refresh()
+                : ['processed_modifications' => 0, 'written_files' => 0];
             $themeCleared = 0;
             $sassCleared = 0;
             $dataCleared = 0;
 
             if ($type === 'all') {
-                $adminRuntime->registry()->get('cache')->delete('*');
-                $dataCleared = 1;
-                $themeCleared = $this->clearThemeCache($adminRuntime->getCacheDir());
-                $sassCleared = $this->clearSassCache($adminRuntime->getOpenCartRoot());
+                $cleaner = new CacheCleaner($adminRuntime);
+                $dataCleared = $cleaner->clearData();
+                $themeCleared = $cleaner->clearTheme();
+                $sassCleared = $cleaner->clearSass();
             }
         } catch (\Throwable $e) {
             $this->io->error('Failed to rebuild cache: ' . $e->getMessage());
@@ -62,49 +71,5 @@ class RebuildCommand extends Command
 
         $this->io->success($message);
         return 0;
-    }
-
-    private function clearThemeCache(string $cacheDir): int
-    {
-        $deleted = 0;
-        $directories = glob(rtrim($cacheDir, '/\\') . '/template/*', GLOB_ONLYDIR) ?: [];
-
-        foreach ($directories as $directory) {
-            foreach (glob($directory . '/*') ?: [] as $file) {
-                if (is_file($file)) {
-                    unlink($file);
-                    $deleted++;
-                }
-            }
-
-            if (is_dir($directory)) {
-                rmdir($directory);
-            }
-        }
-
-        return $deleted;
-    }
-
-    private function clearSassCache(string $root): int
-    {
-        $deleted = 0;
-
-        $adminBootstrap = $root . '/admin/view/stylesheet/bootstrap.css';
-        $adminSassSource = $root . '/admin/view/stylesheet/sass/_bootstrap.scss';
-        if (is_file($adminBootstrap) && is_file($adminSassSource)) {
-            unlink($adminBootstrap);
-            $deleted++;
-        }
-
-        $catalogSources = glob($root . '/catalog/view/theme/*/stylesheet/sass/_bootstrap.scss') ?: [];
-        foreach ($catalogSources as $source) {
-            $target = substr($source, 0, -21) . '/bootstrap.css';
-            if (is_file($target)) {
-                unlink($target);
-                $deleted++;
-            }
-        }
-
-        return $deleted;
     }
 }

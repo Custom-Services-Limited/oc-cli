@@ -104,7 +104,19 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    name: End-to-End
+    name: End-to-End (OpenCart ${{ matrix.opencart }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - opencart: '2.3.0.2'
+            php-version: '7.4'
+          - opencart: '3.0.5.0'
+            php-version: '8.1'
+          - opencart: '4.0.2.3'
+            php-version: '8.1'
+          - opencart: '4.1.0.4'
+            php-version: '8.3'
     permissions:
       contents: read
     services:
@@ -129,7 +141,7 @@ jobs:
     - name: Setup PHP
       uses: shivammathur/setup-php@v2
       with:
-        php-version: '8.1'
+        php-version: ${{ matrix.php-version }}
         extensions: curl, gd, mbstring, mysqli, openssl, zip, zlib
         coverage: none
         tools: composer:v2
@@ -139,15 +151,16 @@ jobs:
       uses: actions/cache@v4
       with:
         path: vendor
-        key: ${{ runner.os }}-php-8.1-e2e-${{ hashFiles('**/composer.lock') }}
+        key: ${{ runner.os }}-php-${{ matrix.php-version }}-e2e-${{ hashFiles('**/composer.lock') }}
         restore-keys: |
-          ${{ runner.os }}-php-8.1-e2e-
+          ${{ runner.os }}-php-${{ matrix.php-version }}-e2e-
 
     - name: Install dependencies
       run: composer install --prefer-dist --no-progress
 
     - name: Run OpenCart end-to-end verification
       env:
+        OC_E2E_VERSION: ${{ matrix.opencart }}
         OC_E2E_DB_HOST: 127.0.0.1
         OC_E2E_DB_NAME: opencart_e2e
         OC_E2E_DB_USER: oc_e2e

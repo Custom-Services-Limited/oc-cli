@@ -323,7 +323,7 @@ XML
                 parent::__construct();
                 $this->runtime = $runtime;
             }
-            protected function requireOpenCartThreeRuntime(): bool
+            protected function requireSupportedRuntime(): bool
             {
                 return true;
             }
@@ -411,7 +411,7 @@ XML
                 parent::__construct();
                 $this->runtime = $runtime;
             }
-            protected function requireOpenCartThreeRuntime(): bool
+            protected function requireSupportedRuntime(): bool
             {
                 return true;
             }

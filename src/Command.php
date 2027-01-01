@@ -12,7 +12,10 @@
 
 namespace OpenCart\CLI;
 
+use OpenCart\CLI\Support\ConfigFile;
 use OpenCart\CLI\Support\LegacyDbAdapter;
+use OpenCart\CLI\Support\OpenCartDatabase;
+use OpenCart\CLI\Support\OpenCartFourRuntime;
 use OpenCart\CLI\Support\OpenCartRuntime;
 use Symfony\Component\Console\Command\Command as BaseCommand;
 use Symfony\Component\Console\Input\InputInterface;
@@ -222,6 +225,9 @@ abstract class Command extends BaseCommand
             'db_driver' => $this->extractConfigValue($content, 'DB_DRIVER') ?: 'mysqli',
             'http_server' => $this->extractConfigValue($content, 'HTTP_SERVER'),
             'https_server' => $this->extractConfigValue($content, 'HTTPS_SERVER'),
+            'db_ssl_key' => $this->extractConfigValue($content, 'DB_SSL_KEY'),
+            'db_ssl_cert' => $this->extractConfigValue($content, 'DB_SSL_CERT'),
+            'db_ssl_ca' => $this->extractConfigValue($content, 'DB_SSL_CA'),
             'dir_system' => $this->extractConfigValue($content, 'DIR_SYSTEM'),
         ];
 
@@ -230,37 +236,6 @@ abstract class Command extends BaseCommand
         }
 
         return $config;
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    protected function getOpenCartDefines(string $path): array
-    {
-        if (!file_exists($path)) {
-            return [];
-        }
-
-        $content = (string) file_get_contents($path);
-        preg_match_all(
-            '/define\s*\(\s*[\'"]([A-Z0-9_]+)[\'"]\s*,\s*(?:[\'"]([^\'"]*)[\'"]|([0-9]+)|\s*(true|false))\s*\)/i',
-            $content,
-            $matches,
-            PREG_SET_ORDER
-        );
-
-        $defines = [];
-        foreach ($matches as $match) {
-            if ($match[2] !== '') {
-                $defines[$match[1]] = $match[2];
-            } elseif ($match[3] !== '') {
-                $defines[$match[1]] = $match[3];
-            } else {
-                $defines[$match[1]] = strtolower($match[4]) === 'true' ? '1' : '';
-            }
-        }
-
-        return $defines;
     }
 
     /**
@@ -306,38 +281,12 @@ abstract class Command extends BaseCommand
 
         if ($systemDir && is_dir($systemDir) && file_exists($systemDir . 'library/db.php')) {
             if (!defined('DIR_SYSTEM')) {
-                if ($systemDir) {
-                    define('DIR_SYSTEM', $systemDir);
-                }
+                define('DIR_SYSTEM', $systemDir);
             }
-
-            if (!defined('DIR_SYSTEM')) {
-                $this->io->error('DIR_SYSTEM constant is not defined. Unable to bootstrap OpenCart database layer.');
-                return null;
-            }
-
-            require_once $systemDir . 'library/db.php';
-
-            $driver = $config['db_driver'] ?: 'mysqli';
-            $driverFile = $systemDir . 'library/db/' . $driver . '.php';
-
-            if (!file_exists($driverFile)) {
-                $this->io->error("OpenCart database driver not found: {$driverFile}");
-                return null;
-            }
-
-            require_once $driverFile;
 
             try {
-                $this->dbConnection = new \DB(
-                    $driver,
-                    $config['db_hostname'],
-                    $config['db_username'],
-                    $config['db_password'],
-                    $config['db_database'],
-                    (int)$config['db_port']
-                );
-            } catch (\Exception $e) {
+                $this->dbConnection = OpenCartDatabase::connect($systemDir, $config);
+            } catch (\Throwable $e) {
                 $this->io->error('Database connection exception: ' . $e->getMessage());
                 return null;
             }
@@ -494,25 +443,32 @@ abstract class Command extends BaseCommand
             return false;
         }
 
-        if (!is_file($this->openCartRoot . '/config.php') || !is_file($this->openCartRoot . '/admin/config.php')) {
-            $this->io->error('OpenCart runtime commands require installed config.php and admin/config.php files.');
+        if (!is_file($this->openCartRoot . '/config.php') || !ConfigFile::findAdmin($this->openCartRoot)) {
+            $this->io->error('OpenCart runtime commands require installed catalog and admin config.php files.');
             return false;
         }
 
         return true;
     }
 
-    protected function requireOpenCartThreeRuntime(): bool
+    /**
+     * Products, categories, orders, users and caches work on OpenCart 2.3, 3.x and 4.0.2 or newer.
+     */
+    protected function requireSupportedRuntime(): bool
     {
         if (!$this->requireOpenCartRootForRuntime()) {
             return false;
         }
 
         $version = (string) $this->getOpenCartVersion();
-        if ($version === '' || strpos($version, '3.') !== 0) {
+        $supported = (version_compare($version, '2.3', '>=') && version_compare($version, '4', '<'))
+            || (version_compare($version, '4.0.2', '>=') && version_compare($version, '5', '<'));
+
+        if (!$supported) {
             $displayVersion = $version !== '' ? $version : 'unknown';
             $this->io->error(
-                "This command is supported on OpenCart 3.x only. Resolved version: {$displayVersion}."
+                'This command supports OpenCart 2.3, 3.x and 4.0.2 or newer. '
+                . "Resolved version: {$displayVersion}."
             );
             return false;
         }
@@ -532,7 +488,9 @@ abstract class Command extends BaseCommand
                 throw new \RuntimeException('Unable to resolve OpenCart configuration.');
             }
 
-            $this->runtimeCache[$scope] = new OpenCartRuntime($this->openCartRoot, $scope, $config);
+            $this->runtimeCache[$scope] = version_compare((string) $this->getOpenCartVersion(), '4', '>=')
+                ? new OpenCartFourRuntime($this->openCartRoot, $scope, $config)
+                : new OpenCartRuntime($this->openCartRoot, $scope, $config);
         }
 
         return $this->runtimeCache[$scope];

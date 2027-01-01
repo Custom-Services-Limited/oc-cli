@@ -6,7 +6,7 @@ use mysqli;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
-class OpenCart3050EndToEndTest extends TestCase
+class OpenCartEndToEndTest extends TestCase
 {
     /**
      * @var string
@@ -17,6 +17,11 @@ class OpenCart3050EndToEndTest extends TestCase
      * @var string
      */
     private static $openCartRoot;
+
+    /**
+     * @var string
+     */
+    private static $version;
 
     /**
      * @var string
@@ -36,6 +41,7 @@ class OpenCart3050EndToEndTest extends TestCase
 
         self::$repoRoot = dirname(__DIR__, 2);
         self::$openCartRoot = (string) getenv('OC_E2E_ROOT');
+        self::$version = (string) getenv('OC_E2E_FIXTURE_VERSION');
         self::$artifactsDir = (string) getenv('OC_E2E_ARTIFACTS_DIR');
         self::$dbConfig = [
             'host' => (string) getenv('OC_E2E_DB_HOST'),
@@ -47,21 +53,21 @@ class OpenCart3050EndToEndTest extends TestCase
         ];
     }
 
-    public function testOcCliAgainstProvisionedOpenCart3050(): void
+    public function testOcCliAgainstProvisionedOpenCart(): void
     {
         $versionOutput = trim($this->runOc([
             'core:version',
             '--opencart',
             '--opencart-root=' . self::$openCartRoot,
         ]));
-        $this->assertSame('3.0.5.0', $versionOutput);
+        $this->assertSame(self::$version, $versionOutput);
 
         $versionJson = $this->runOcJson([
             'core:version',
             '--format=json',
             '--opencart-root=' . self::$openCartRoot,
         ]);
-        $this->assertSame('3.0.5.0', $versionJson['opencart']);
+        $this->assertSame(self::$version, $versionJson['opencart']);
 
         $requirements = $this->runOcJson([
             'core:check-requirements',
@@ -284,11 +290,11 @@ class OpenCart3050EndToEndTest extends TestCase
         $this->assertSame($productModel, $createProductJson['model']);
 
         $productRow = $this->fetchSingleRow(
-            "SELECT product_id, sku FROM `" . self::$dbConfig['prefix'] . "product` WHERE model = ? LIMIT 1",
+            "SELECT product_id FROM `" . self::$dbConfig['prefix'] . "product` WHERE model = ? LIMIT 1",
             [$productModel]
         );
         $this->assertNotNull($productRow);
-        $this->assertSame($productModel, $productRow['sku']);
+        $this->assertSame($productModel, $this->fetchSku((int) $productRow['product_id']));
 
         $searchResults = $this->runOcJson([
             'product:list',
@@ -352,6 +358,7 @@ class OpenCart3050EndToEndTest extends TestCase
         ]);
         $this->assertSame((int) $seededOrder['order_id'], (int) $orderView['order']['order_id']);
         $this->assertNotEmpty($orderView['products']);
+        $this->assertSame('CLI Seed', $orderView['order']['customer']);
 
         $updateOrderStatusOutput = $this->runOc([
             'order:update-status',
@@ -394,36 +401,38 @@ class OpenCart3050EndToEndTest extends TestCase
   <code>oc_cli_e2e_mod</code>
   <version>1.0.0</version>
   <author>OC-CLI</author>
-  <file path="catalog/controller/startup/startup.php">
+  <file path="catalog/controller/common/{header,footer}.php">
     <operation>
-      <search><![CDATA[class ControllerStartupStartup extends Controller {]]></search>
-      <add position="after"><![CDATA[
-// OC-CLI E2E modification
-]]></add>
+      <search><![CDATA[extends]]></search>
+      <add position="before"><![CDATA[/* OC-CLI E2E modification */]]></add>
     </operation>
   </file>
 </modification>
 XML
         );
 
-        $installOutput = $this->runOc([
-            'extension:install',
-            $modificationFile,
-            '--activate',
-            '--opencart-root=' . self::$openCartRoot,
-        ]);
-        $this->assertStringContainsString('Imported modification', $installOutput);
+        if ($this->hasModifications()) {
+            $installOutput = $this->runOc([
+                'extension:install',
+                $modificationFile,
+                '--activate',
+                '--opencart-root=' . self::$openCartRoot,
+            ]);
+            $this->assertStringContainsString('Imported modification', $installOutput);
 
-        $modifications = $this->runOcJson([
-            'modification:list',
-            '--format=json',
-            '--opencart-root=' . self::$openCartRoot,
-        ]);
-        $this->assertTrue($this->hasModification($modifications, 'oc_cli_e2e_mod', 'enabled'));
+            $modifications = $this->runOcJson([
+                'modification:list',
+                '--format=json',
+                '--opencart-root=' . self::$openCartRoot,
+            ]);
+            $this->assertTrue($this->hasModification($modifications, 'oc_cli_e2e_mod', 'enabled'));
+        } else {
+            $this->runOc(['modification:list', '--opencart-root=' . self::$openCartRoot], 1);
+        }
 
         $checkResults = $this->runOcJson([
             'db:check',
-            'session',
+            'customer_online',
             'order',
             '--format=json',
             '--opencart-root=' . self::$openCartRoot,
@@ -432,7 +441,7 @@ XML
 
         $repairResults = $this->runOcJson([
             'db:repair',
-            'session',
+            'customer_online',
             '--format=json',
             '--opencart-root=' . self::$openCartRoot,
         ]);
@@ -440,7 +449,7 @@ XML
 
         $optimizeResults = $this->runOcJson([
             'db:optimize',
-            'session',
+            'customer_online',
             '--format=json',
             '--opencart-root=' . self::$openCartRoot,
         ]);
@@ -454,7 +463,7 @@ XML
         $this->assertNotEmpty($cleanupResults);
         $this->assertNull(
             $this->fetchSingleRow(
-                "SELECT session_id FROM `" . self::$dbConfig['prefix'] . "session` LIMIT 1",
+                "SELECT ip FROM `" . self::$dbConfig['prefix'] . "customer_online` LIMIT 1",
                 []
             )
         );
@@ -476,9 +485,14 @@ XML
             '--opencart-root=' . self::$openCartRoot,
         ]);
         $this->assertStringContainsString('cache rebuilt successfully', strtolower($rebuildOutput));
-        $modifiedStartup = self::$openCartRoot . '/system/storage/modification/catalog/controller/startup/startup.php';
-        $this->assertFileExists($modifiedStartup);
-        $this->assertStringContainsString('OC-CLI E2E modification', (string) file_get_contents($modifiedStartup));
+        $modificationDir = version_compare(self::$version, '4', '>=')
+            ? '/extension/ocmod/'
+            : '/system/storage/modification/';
+        foreach ($this->hasModifications() ? ['header', 'footer'] : [] as $name) {
+            $modified = self::$openCartRoot . $modificationDir . 'catalog/controller/common/' . $name . '.php';
+            $this->assertFileExists($modified);
+            $this->assertStringContainsString('OC-CLI E2E modification', (string) file_get_contents($modified));
+        }
 
         $restoreOutput = $this->runOc([
             'db:restore',
@@ -512,11 +526,13 @@ XML
             )
         );
 
-        $postRestoreModifications = $this->runOc([
-            'modification:list',
-            '--opencart-root=' . self::$openCartRoot,
-        ]);
-        $this->assertStringContainsString('No modifications found', $postRestoreModifications);
+        if ($this->hasModifications()) {
+            $postRestoreModifications = $this->runOc([
+                'modification:list',
+                '--opencart-root=' . self::$openCartRoot,
+            ]);
+            $this->assertStringContainsString('No modifications found', $postRestoreModifications);
+        }
 
         $postRestoreExtensions = $this->runOcJson([
             'extension:list',
@@ -537,6 +553,58 @@ XML
                 [(string) $seededOrder['order_id']]
             )
         );
+    }
+
+    /**
+     * OpenCart 4.0 shipped without a modification system and 4.1 brought it back.
+     */
+    private function hasModifications(): bool
+    {
+        return version_compare(self::$version, '4', '<') || version_compare(self::$version, '4.1', '>=');
+    }
+
+    private function fetchSku(int $productId): string
+    {
+        $prefix = self::$dbConfig['prefix'];
+        $row = version_compare(self::$version, '4.1.0.1', '>=')
+            ? $this->fetchSingleRow(
+                "SELECT value FROM `{$prefix}product_code` WHERE product_id = ? AND code = 'SKU'",
+                [(string) $productId]
+            )
+            : $this->fetchSingleRow(
+                "SELECT sku AS value FROM `{$prefix}product` WHERE product_id = ?",
+                [(string) $productId]
+            );
+
+        return (string) ($row['value'] ?? '');
+    }
+
+    /**
+     * Insert the values this OpenCart version has columns for. Tables it does not have are skipped.
+     *
+     * @param array<string, string|int|float> $values
+     */
+    private function insertRow(mysqli $connection, string $table, array $values): int
+    {
+        $table = self::$dbConfig['prefix'] . $table;
+        $tables = $connection->query("SHOW TABLES LIKE '{$table}'");
+        if (!$tables instanceof \mysqli_result || $tables->num_rows === 0) {
+            return 0;
+        }
+
+        $assignments = [];
+        foreach ($connection->query("SHOW COLUMNS FROM `{$table}`") as $column) {
+            if (isset($values[$column['Field']])) {
+                $value = $connection->real_escape_string((string) $values[$column['Field']]);
+                $assignments[] = "`{$column['Field']}` = '{$value}'";
+            }
+        }
+
+        $connection->query("SET SESSION sql_mode = ''");
+        $connection->query("INSERT INTO `{$table}` SET " . implode(', ', $assignments));
+        $this->assertSame('', $connection->error);
+
+        return (int) $connection->insert_id;
     }
 
     private function runOc(array $arguments, int $expectedExitCode = 0): string
@@ -695,93 +763,53 @@ XML
 
         $total = (float) $product['price'] + 5.00;
         $connection = $this->openDatabaseConnection();
-        $prefix = self::$dbConfig['prefix'];
+        $now = date('Y-m-d H:i:s');
+        $four = version_compare(self::$version, '4', '>=');
+        $address = [
+            'firstname' => 'CLI', 'lastname' => 'Seed', 'company' => '', 'address_id' => 0,
+            'address_1' => '1 Test Street', 'address_2' => '', 'city' => 'Test City', 'postcode' => '10000',
+            'country' => 'United Kingdom', 'country_id' => 222, 'zone' => 'Test', 'zone_id' => 0,
+            'address_format' => '', 'custom_field' => '',
+        ];
+        $order = [
+            'invoice_prefix' => 'INV-2026-00', 'store_id' => 0, 'store_name' => $configName['value'],
+            'store_url' => $storeUrl, 'customer_id' => 0, 'customer_group_id' => 1,
+            'firstname' => 'CLI', 'lastname' => 'Seed', 'email' => 'seed@example.test', 'telephone' => '0000000000',
+            'fax' => '', 'custom_field' => '', 'comment' => '', 'total' => $total, 'affiliate_id' => 0,
+            'commission' => 0, 'marketing_id' => 0, 'tracking' => '', 'language_id' => $languageId,
+            'currency_id' => 1, 'currency_code' => 'GBP', 'currency_value' => 1, 'ip' => '127.0.0.1',
+            'forwarded_ip' => '', 'user_agent' => 'OC-CLI E2E', 'accept_language' => 'en-GB',
+            'order_status_id' => $initialStatus['order_status_id'], 'date_added' => $now, 'date_modified' => $now,
+            'payment_code' => 'cod', 'shipping_code' => 'flat.flat',
+            'payment_method' => $four ? '{"name":"Cash On Delivery","code":"cod.cod"}' : 'Cash On Delivery',
+            'shipping_method' => $four ? '{"name":"Flat Rate","code":"flat.flat"}' : 'Flat Shipping Rate',
+        ];
+        foreach ($address as $key => $value) {
+            $order['payment_' . $key] = $value;
+            $order['shipping_' . $key] = $value;
+        }
+        $orderId = $this->insertRow($connection, 'order', $order);
 
-        $orderSql = sprintf(
-            "INSERT INTO `%sorder` SET "
-            . "invoice_prefix = 'INV-2026-00', store_id = 0, store_name = '%s', "
-            . "store_url = '%s', customer_id = 0, customer_group_id = 1, "
-            . "firstname = 'CLI', lastname = 'Seed', email = 'seed@example.test', "
-            . "telephone = '0000000000', fax = '', custom_field = '', "
-            . "payment_firstname = 'CLI', payment_lastname = 'Seed', payment_company = '', "
-            . "payment_address_1 = '1 Test Street', payment_address_2 = '', "
-            . "payment_city = 'Test City', payment_postcode = '10000', "
-            . "payment_country = 'United Kingdom', payment_country_id = 222, "
-            . "payment_zone = 'Test', payment_zone_id = 0, payment_address_format = '', "
-            . "payment_custom_field = '', payment_method = 'Cash On Delivery', "
-            . "payment_code = 'cod', shipping_firstname = 'CLI', "
-            . "shipping_lastname = 'Seed', shipping_company = '', "
-            . "shipping_address_1 = '1 Test Street', shipping_address_2 = '', "
-            . "shipping_city = 'Test City', shipping_postcode = '10000', "
-            . "shipping_country = 'United Kingdom', shipping_country_id = 222, "
-            . "shipping_zone = 'Test', shipping_zone_id = 0, shipping_address_format = '', "
-            . "shipping_custom_field = '', shipping_method = 'Flat Shipping Rate', "
-            . "shipping_code = 'flat.flat', comment = '', total = '%s', affiliate_id = 0, "
-            . "commission = 0, marketing_id = 0, tracking = '', language_id = '%d', "
-            . "currency_id = 1, currency_code = 'GBP', currency_value = 1.00000000, "
-            . "ip = '127.0.0.1', forwarded_ip = '', user_agent = 'OC-CLI E2E', "
-            . "accept_language = 'en-GB', order_status_id = '%d', "
-            . "date_added = NOW(), date_modified = NOW()",
-            $prefix,
-            $connection->real_escape_string((string) $configName['value']),
-            $connection->real_escape_string((string) $storeUrl),
-            (string) $total,
-            $languageId,
-            (int) $initialStatus['order_status_id']
-        );
-        $connection->query($orderSql);
-        $this->assertSame('', $connection->error);
-        $orderId = $connection->insert_id;
-
-        $connection->query(
-            sprintf(
-                "INSERT INTO `%sorder_product` SET order_id = %d, product_id = %d, "
-                . "name = '%s', model = '%s', quantity = 1, price = '%s', total = '%s', "
-                . "tax = '0.0000', reward = 0",
-                $prefix,
-                $orderId,
-                (int) $product['product_id'],
-                $connection->real_escape_string((string) $product['name']),
-                $connection->real_escape_string((string) $product['model']),
-                (string) (float) $product['price'],
-                (string) (float) $product['price']
-            )
-        );
-        $connection->query(
-            sprintf(
-                "INSERT INTO `%sorder_total` SET order_id = %d, code = 'sub_total', "
-                . "title = 'Sub-Total', value = '%s', sort_order = 1",
-                $prefix,
-                $orderId,
-                (string) (float) $product['price']
-            )
-        );
-        $connection->query(
-            sprintf(
-                "INSERT INTO `%sorder_total` SET order_id = %d, code = 'shipping', "
-                . "title = 'Flat Shipping Rate', value = '5.0000', sort_order = 3",
-                $prefix,
-                $orderId
-            )
-        );
-        $connection->query(
-            sprintf(
-                "INSERT INTO `%sorder_total` SET order_id = %d, code = 'total', "
-                . "title = 'Total', value = '%s', sort_order = 9",
-                $prefix,
-                $orderId,
-                (string) $total
-            )
-        );
-        $connection->query(
-            sprintf(
-                "INSERT INTO `%sorder_history` SET order_id = %d, order_status_id = %d, "
-                . "notify = 0, comment = 'Seeded order', date_added = NOW()",
-                $prefix,
-                $orderId,
-                (int) $initialStatus['order_status_id']
-            )
-        );
+        $this->insertRow($connection, 'order_product', [
+            'order_id' => $orderId, 'product_id' => $product['product_id'], 'master_id' => 0,
+            'name' => $product['name'], 'model' => $product['model'], 'quantity' => 1,
+            'price' => $product['price'], 'total' => $product['price'], 'tax' => 0, 'reward' => 0,
+        ]);
+        $totals = [
+            ['sub_total', 'Sub-Total', $product['price'], 1],
+            ['shipping', 'Flat Shipping Rate', 5, 3],
+            ['total', 'Total', $total, 9],
+        ];
+        foreach ($totals as [$code, $title, $value, $sortOrder]) {
+            $this->insertRow($connection, 'order_total', [
+                'order_id' => $orderId, 'extension' => 'opencart', 'code' => $code, 'title' => $title,
+                'value' => $value, 'sort_order' => $sortOrder,
+            ]);
+        }
+        $this->insertRow($connection, 'order_history', [
+            'order_id' => $orderId, 'order_status_id' => $initialStatus['order_status_id'], 'notify' => 0,
+            'comment' => 'Seeded order', 'date_added' => $now,
+        ]);
         $connection->close();
 
         return [
@@ -794,20 +822,17 @@ XML
 
     private function seedTransientRows(): void
     {
-        $prefix = self::$dbConfig['prefix'];
         $connection = $this->openDatabaseConnection();
-        $connection->query(
-            "INSERT INTO `{$prefix}session` SET session_id = 'e2e-session', "
-            . "data = '', expire = DATE_ADD(NOW(), INTERVAL 1 HOUR)"
-        );
-        $connection->query(
-            "INSERT INTO `{$prefix}api_session` SET session_id = 'e2e-api', api_id = 1, "
-            . "ip = '127.0.0.1', date_added = NOW(), date_modified = NOW()"
-        );
-        $connection->query(
-            "INSERT INTO `{$prefix}customer_online` SET ip = '127.0.0.1', customer_id = 0, "
-            . "url = '/', referer = '', date_added = NOW()"
-        );
+        $now = date('Y-m-d H:i:s');
+        $expire = date('Y-m-d H:i:s', time() + 86400);
+        $this->insertRow($connection, 'session', ['session_id' => 'e2e-session', 'data' => '', 'expire' => $expire]);
+        $this->insertRow($connection, 'api_session', [
+            'session_id' => 'e2e-api', 'api_id' => 1, 'ip' => '127.0.0.1', 'date_added' => $now,
+            'date_modified' => $now,
+        ]);
+        $this->insertRow($connection, 'customer_online', [
+            'ip' => '127.0.0.1', 'customer_id' => 0, 'url' => '/', 'referer' => '', 'date_added' => $now,
+        ]);
         $connection->close();
     }
 

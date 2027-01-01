@@ -13,6 +13,7 @@
 namespace OpenCart\CLI\Commands\Core;
 
 use OpenCart\CLI\Command;
+use OpenCart\CLI\Support\ConfigFile;
 use Symfony\Component\Console\Input\InputOption;
 
 class CheckRequirementsCommand extends Command
@@ -169,41 +170,27 @@ class CheckRequirementsCommand extends Command
             return $checks;
         }
 
-        $writableDirs = [
-            'image/',
-            'image/cache/',
-            'image/catalog/',
-            'system/storage/',
-            'system/storage/cache/',
-            'system/storage/logs/',
-            'system/storage/download/',
-            'system/storage/upload/',
-            'system/storage/modification/',
-        ];
-
-        foreach ($writableDirs as $dir) {
-            $fullPath = $this->openCartRoot . '/' . $dir;
+        foreach ($this->getWritableDirectories() as $fullPath) {
             $isWritable = is_dir($fullPath) && is_writable($fullPath);
 
             $checks[] = [
-                'name' => 'Directory writable: ' . $dir,
+                'name' => 'Directory writable: ' . $this->relativePath($fullPath),
                 'status' => $isWritable,
                 'message' => $isWritable ? 'Writable' : (is_dir($fullPath) ? 'Not writable' : 'Does not exist'),
                 'required' => true,
             ];
         }
 
-        $writableFiles = [
-            'config.php',
-            'admin/config.php',
+        $configFiles = [
+            $this->openCartRoot . '/config.php',
+            ConfigFile::findAdmin($this->openCartRoot) ?: $this->openCartRoot . '/admin/config.php',
         ];
 
-        foreach ($writableFiles as $file) {
-            $fullPath = $this->openCartRoot . '/' . $file;
+        foreach ($configFiles as $fullPath) {
             $isWritable = file_exists($fullPath) && is_writable($fullPath);
 
             $checks[] = [
-                'name' => 'File writable: ' . $file,
+                'name' => 'File writable: ' . $this->relativePath($fullPath),
                 'status' => $isWritable,
                 'message' => $isWritable ? 'Writable' : (file_exists($fullPath) ? 'Not writable' : 'Does not exist'),
                 'required' => true,
@@ -211,6 +198,44 @@ class CheckRequirementsCommand extends Command
         }
 
         return $checks;
+    }
+
+    /**
+     * Use the directories this store is configured with, which differ per version and when storage was moved.
+     *
+     * @return string[]
+     */
+    private function getWritableDirectories(): array
+    {
+        $root = $this->openCartRoot . '/';
+        $configFile = $root . 'config.php';
+        $constants = is_file($configFile) ? ConfigFile::parse($configFile) : [];
+        $image = $constants['DIR_IMAGE'] ?? $root . 'image/';
+        $directories = [$image, $image . 'cache/', $image . 'catalog/'];
+
+        $storage = array_filter([
+            $constants['DIR_CACHE'] ?? null,
+            $constants['DIR_LOGS'] ?? null,
+            $constants['DIR_DOWNLOAD'] ?? null,
+            $constants['DIR_UPLOAD'] ?? null,
+            $constants['DIR_MODIFICATION'] ?? null,
+        ]);
+
+        return array_merge($directories, $storage ?: [
+            $root . 'system/storage/',
+            $root . 'system/storage/cache/',
+            $root . 'system/storage/logs/',
+            $root . 'system/storage/download/',
+            $root . 'system/storage/upload/',
+            $root . 'system/storage/modification/',
+        ]);
+    }
+
+    private function relativePath(string $path): string
+    {
+        $root = $this->openCartRoot . '/';
+
+        return strpos($path, $root) === 0 ? substr($path, strlen($root)) : $path;
     }
 
     /**

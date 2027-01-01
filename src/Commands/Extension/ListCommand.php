@@ -13,6 +13,7 @@
 namespace OpenCart\CLI\Commands\Extension;
 
 use OpenCart\CLI\Command;
+use OpenCart\CLI\Support\ExtensionHelper;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputOption;
 
@@ -81,8 +82,11 @@ class ListCommand extends Command
             throw new \RuntimeException('The extension table is not available for this OpenCart installation.');
         }
 
+        $package = ExtensionHelper::hasPackageColumn($db, $table);
+        $column = $package ? 'e.extension,' : '';
+
         $sql = "
-            SELECT 
+            SELECT {$column}
                 e.type,
                 e.code,
                 'enabled' AS status
@@ -98,7 +102,7 @@ class ListCommand extends Command
         $extensions = [];
         if ($result && !empty($result->rows)) {
             foreach ($result->rows as $row) {
-                $extensions[] = [
+                $extensions[] = ($package ? ['extension' => $row['extension']] : []) + [
                     'type' => $row['type'],
                     'code' => $row['code'],
                     'status' => $row['status']
@@ -131,15 +135,12 @@ class ListCommand extends Command
                 $rows = [];
                 foreach ($extensions as $extension) {
                     $statusIcon = $extension['status'] === 'enabled' ? '✓' : '✗';
-                    $rows[] = [
-                        $extension['type'],
-                        $extension['code'],
-                        $statusIcon . ' ' . ucfirst($extension['status'])
-                    ];
+                    $extension['status'] = $statusIcon . ' ' . ucfirst($extension['status']);
+                    $rows[] = array_values($extension);
                 }
 
                 $this->io->table(
-                    ['Type', 'Code', 'Status'],
+                    array_map('ucfirst', array_keys($extensions[0])),
                     $rows
                 );
                 break;

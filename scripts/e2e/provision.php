@@ -8,10 +8,11 @@ require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
 $repoRoot = dirname(__DIR__, 2);
 $buildDir = $repoRoot . '/build/e2e';
-$workspace = $buildDir . '/opencart-3.0.5.0';
+$version = getenv('OC_E2E_VERSION') ?: '3.0.5.0';
+$workspace = $buildDir . '/opencart-' . $version;
 $artifactsDir = $buildDir . '/artifacts';
-$fixtureZip = $repoRoot . '/fixtures/opencart/opencart-3.0.5.0.zip';
-$fixtureMetadataPath = $repoRoot . '/fixtures/opencart/opencart-3.0.5.0.json';
+$fixtureMetadataPath = $repoRoot . '/fixtures/opencart/opencart-' . $version . '.json';
+$fixtureZip = $repoRoot . '/fixtures/opencart/opencart-' . $version . '.zip';
 $statePath = $buildDir . '/state.json';
 $envPath = $buildDir . '/env.sh';
 
@@ -30,6 +31,9 @@ if (!$prefix) {
 
 ensureDirectory($artifactsDir);
 resetDirectory($workspace);
+if (!file_exists($fixtureZip)) {
+    $fixtureZip = downloadFixture($fixtureMetadataPath, $repoRoot . '/build/fixtures');
+}
 verifyFixture($fixtureZip, $fixtureMetadataPath);
 extractUploadTree($fixtureZip, $workspace);
 ensureRuntimeDirectories($workspace);
@@ -50,7 +54,7 @@ $state = [
     'repo_root' => $repoRoot,
     'workspace' => $workspace,
     'artifacts_dir' => $artifactsDir,
-    'fixture_version' => '3.0.5.0',
+    'fixture_version' => $version,
     'db' => [
         'host' => $dbConfig['host'],
         'name' => $dbConfig['name'],
@@ -140,6 +144,23 @@ function deleteTree(string $path): void
     rmdir($path);
 }
 
+function downloadFixture(string $fixtureMetadataPath, string $directory): string
+{
+    if (!file_exists($fixtureMetadataPath)) {
+        fail("Fixture metadata not found: {$fixtureMetadataPath}");
+    }
+
+    $metadata = json_decode((string) file_get_contents($fixtureMetadataPath), true);
+    $target = $directory . '/opencart-' . $metadata['version'] . '.zip';
+
+    ensureDirectory($directory);
+    if (!file_exists($target) && !copy($metadata['source'], $target)) {
+        fail("Could not download {$metadata['source']}");
+    }
+
+    return $target;
+}
+
 function verifyFixture(string $fixtureZip, string $fixtureMetadataPath): void
 {
     if (!file_exists($fixtureZip)) {
@@ -172,11 +193,11 @@ function extractUploadTree(string $fixtureZip, string $workspace): void
 
     for ($index = 0; $index < $zip->numFiles; $index++) {
         $entryName = $zip->getNameIndex($index);
-        if ($entryName === false || strpos($entryName, 'upload/') !== 0) {
+        if ($entryName === false || !preg_match('~^(?:opencart-[^/]+/)?upload/(.*)$~s', $entryName, $parts)) {
             continue;
         }
 
-        $relativePath = substr($entryName, strlen('upload/'));
+        $relativePath = $parts[1];
         if ($relativePath === '') {
             continue;
         }
@@ -226,6 +247,9 @@ function ensureRuntimeDirectories(string $workspace): void
     foreach ($directories as $directory) {
         ensureDirectory($directory);
     }
+
+    touch($workspace . '/config.php');
+    touch($workspace . '/admin/config.php');
 }
 
 function waitForServerConnection(array $dbConfig, int $timeoutSeconds): mysqli

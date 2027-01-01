@@ -21,10 +21,7 @@ class ModificationRefresher
      */
     public function refresh(): array
     {
-        $modificationDir = $this->runtime->getModificationDir();
-        $this->clearModificationDirectory();
-
-        $modificationModel = $this->runtime->model('setting/modification');
+        $modificationModel = $this->runtime->model((string) $this->modelRoute());
         $xmlSources = [];
         $systemModificationFile = $this->runtime->getSystemDir() . 'modification.xml';
 
@@ -77,7 +74,7 @@ class ModificationRefresher
                         continue;
                     }
 
-                    $matchedFiles = glob($sourcePattern, GLOB_BRACE) ?: [];
+                    $matchedFiles = $this->matchFiles($sourcePattern);
                     foreach ($matchedFiles as $matchedFile) {
                         $key = $this->createModificationKey($matchedFile);
                         if ($key === null) {
@@ -114,6 +111,10 @@ class ModificationRefresher
             $log[] = '----------------------------------------------------------------';
         }
 
+        // Replace the old files only once every modification has been worked out.
+        $modificationDir = $this->runtime->getModificationDir();
+        $this->clearModificationDirectory();
+
         $written = 0;
         foreach ($modification as $key => $value) {
             if (!isset($original[$key]) || $original[$key] === $value) {
@@ -140,6 +141,44 @@ class ModificationRefresher
             'processed_modifications' => $processed,
             'written_files' => $written,
         ];
+    }
+
+    /**
+     * OpenCart 4.0 has no modification system.
+     */
+    public function isSupported(): bool
+    {
+        return $this->modelRoute() !== null;
+    }
+
+    private function modelRoute(): ?string
+    {
+        foreach (['setting/modification', 'extension/modification'] as $route) {
+            if (is_file($this->runtime->getAdminDir() . 'model/' . $route . '.php')) {
+                return $route;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Expand {a,b} here because GLOB_BRACE is missing on musl systems such as Alpine Linux.
+     *
+     * @return string[]
+     */
+    private function matchFiles(string $pattern): array
+    {
+        if (!preg_match('~^(.*)\{([^{}]*)\}(.*)$~s', $pattern, $parts)) {
+            return glob($pattern) ?: [];
+        }
+
+        $files = [];
+        foreach (explode(',', $parts[2]) as $option) {
+            $files = array_merge($files, $this->matchFiles($parts[1] . $option . $parts[3]));
+        }
+
+        return array_values(array_unique($files));
     }
 
     /**
@@ -181,42 +220,34 @@ class ModificationRefresher
 
     private function resolveSourcePattern(string $pattern): ?string
     {
-        $pattern = ltrim($pattern, '/');
+        [$area, $path] = array_pad(explode('/', ltrim($pattern, '/'), 2), 2, '');
+        $directory = $this->sourceDirectories()[$area] ?? null;
 
-        if (strpos($pattern, 'catalog/') === 0) {
-            return $this->runtime->getOpenCartRoot() . '/catalog/' . substr($pattern, 8);
-        }
+        return $directory !== null && $path !== '' ? $directory . $path : null;
+    }
 
-        if (strpos($pattern, 'admin/') === 0) {
-            return $this->runtime->getOpenCartRoot() . '/admin/' . substr($pattern, 6);
-        }
-
-        if (strpos($pattern, 'system/') === 0) {
-            return $this->runtime->getSystemDir() . substr($pattern, 7);
+    private function createModificationKey(string $file): ?string
+    {
+        foreach ($this->sourceDirectories() as $area => $directory) {
+            if (strpos($file, $directory) === 0) {
+                return $area . '/' . substr($file, strlen($directory));
+            }
         }
 
         return null;
     }
 
-    private function createModificationKey(string $file): ?string
+    /**
+     * @return array<string, string>
+     */
+    private function sourceDirectories(): array
     {
-        $systemDir = $this->runtime->getSystemDir();
-        $catalogDir = $this->runtime->getOpenCartRoot() . '/catalog/';
-        $adminDir = $this->runtime->getOpenCartRoot() . '/admin/';
-
-        if (strpos($file, $catalogDir) === 0) {
-            return 'catalog/' . substr($file, strlen($catalogDir));
-        }
-
-        if (strpos($file, $adminDir) === 0) {
-            return 'admin/' . substr($file, strlen($adminDir));
-        }
-
-        if (strpos($file, $systemDir) === 0) {
-            return 'system/' . substr($file, strlen($systemDir));
-        }
-
-        return null;
+        return [
+            'catalog' => $this->runtime->getCatalogDir(),
+            'admin' => $this->runtime->getAdminDir(),
+            'system' => $this->runtime->getSystemDir(),
+            'extension' => $this->runtime->getExtensionDir(),
+        ];
     }
 
     /**

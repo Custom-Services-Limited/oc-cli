@@ -53,14 +53,13 @@ class DisableCommand extends Command
 
         $identifier = $this->input->getArgument('extension');
         $target = ExtensionHelper::resolveTypeAndCode($db, $table, $identifier);
-        if ($target === null || !$this->extensionExists($db, $table, $target['type'], $target['code'])) {
+        if ($target === null || !ExtensionHelper::exists($db, $table, $target)) {
             $this->io->error("Extension '{$identifier}' is not enabled.");
             return 1;
         }
 
         $db->query(
-            "DELETE FROM {$table} WHERE type = '" . $db->escape($target['type']) .
-            "' AND code = '" . $db->escape($target['code']) . "'"
+            "DELETE FROM {$table} WHERE " . ExtensionHelper::conditions($db, $target, ' AND ')
         );
 
         if ($db->countAffected() < 1) {
@@ -71,15 +70,5 @@ class DisableCommand extends Command
         $this->io->success("Extension '{$target['type']}:{$target['code']}' disabled successfully.");
 
         return 0;
-    }
-
-    private function extensionExists($db, $table, $type, $code)
-    {
-        $result = $db->query(
-            "SELECT extension_id FROM {$table} WHERE type = '" . $db->escape($type) .
-            "' AND code = '" . $db->escape($code) . "' LIMIT 1"
-        );
-
-        return $result && $result->num_rows > 0;
     }
 }

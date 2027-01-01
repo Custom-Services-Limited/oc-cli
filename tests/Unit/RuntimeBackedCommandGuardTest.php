@@ -31,9 +31,15 @@ class RuntimeBackedCommandGuardTest extends TestCase
         $this->assertStringContainsString('real OpenCart installation root', $output->fetch());
     }
 
-    public function testRuntimeBackedCommandsFailFastOnUnsupportedVersion(): void
+    /**
+     * @testWith ["1.5.6.4"]
+     *           ["2.2.0.0"]
+     *           ["4.0.1.1"]
+     *           ["5.0.0.0"]
+     */
+    public function testRuntimeBackedCommandsFailFastOnUnsupportedVersion(string $version): void
     {
-        $root = TestHelper::createTempOpenCartInstallation([], '2.3.0.2');
+        $root = TestHelper::createTempOpenCartInstallation([], $version);
 
         try {
             $command = new UpdateStatusCommand();
@@ -49,7 +55,7 @@ class RuntimeBackedCommandGuardTest extends TestCase
             $result = $command->run($input, $output);
 
             $this->assertSame(1, $result);
-            $this->assertStringContainsString('supported on OpenCart 3.x only', $output->fetch());
+            $this->assertStringContainsString('supports OpenCart 2.3, 3.x and 4.0.2 or newer', $output->fetch());
         } finally {
             TestHelper::cleanupTempDirectory($root);
         }

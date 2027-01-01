@@ -3,6 +3,7 @@
 namespace OpenCart\CLI\Commands\Order;
 
 use OpenCart\CLI\Command;
+use OpenCart\CLI\Support\ModelMethods;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputOption;
 
@@ -21,7 +22,7 @@ class ViewCommand extends Command
 
     protected function handle()
     {
-        if (!$this->requireOpenCartThreeRuntime()) {
+        if (!$this->requireSupportedRuntime()) {
             return 1;
         }
 
@@ -38,11 +39,15 @@ class ViewCommand extends Command
             return 1;
         }
 
+        // Guest orders have no customer account, so OpenCart leaves the customer name empty.
+        $order['customer'] = trim((string) ($order['customer'] ?? ''))
+            ?: trim($order['firstname'] . ' ' . $order['lastname']);
+
         $payload = [
             'order' => $order,
-            'products' => $orderModel->getOrderProducts($orderId),
-            'totals' => $orderModel->getOrderTotals($orderId),
-            'histories' => $orderModel->getOrderHistories($orderId, 0, 20),
+            'products' => ModelMethods::call($orderModel, ['getOrderProducts', 'getProducts'], $orderId),
+            'totals' => ModelMethods::call($orderModel, ['getOrderTotals', 'getTotals'], $orderId),
+            'histories' => ModelMethods::call($orderModel, ['getOrderHistories', 'getHistories'], $orderId, 0, 20),
         ];
 
         $format = (string) $this->input->getOption('format');
@@ -67,8 +72,8 @@ class ViewCommand extends Command
                 ['Email', $order['email']],
                 ['Status', $order['order_status']],
                 ['Total', $order['currency_code'] . ' ' . number_format((float) $order['total'], 2)],
-                ['Payment Method', $order['payment_method']],
-                ['Shipping Method', $order['shipping_method']],
+                ['Payment Method', $this->methodName($order['payment_method'])],
+                ['Shipping Method', $this->methodName($order['shipping_method'])],
                 ['Date Added', $order['date_added']],
                 ['Date Modified', $order['date_modified']],
             ]
@@ -117,5 +122,15 @@ class ViewCommand extends Command
         }
 
         return 0;
+    }
+
+    /**
+     * OpenCart 4 stores the method as an array with its name and code.
+     *
+     * @param mixed $method
+     */
+    private function methodName($method): string
+    {
+        return (string) (is_array($method) ? $method['name'] ?? '' : $method);
     }
 }

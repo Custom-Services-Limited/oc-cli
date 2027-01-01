@@ -131,7 +131,7 @@ The base command supports:
 - DB access through `getDatabaseConnection()`
 - schema capability checks through shared helpers such as `tableExists()`
 
-Runtime-backed commands also rely on the OpenCart 3.x bootstrap layer in `src/Support/`. When documenting or extending `cache:*`, `category:*`, `order:*`, `product:*`, and `user:*`, keep the docs explicit that they require a real OpenCart 3.x installation root because they call OpenCart models and cache logic directly.
+Runtime-backed commands also rely on the OpenCart bootstrap layer in `src/Support/` (`OpenCartRuntime` for 2.3 and 3.x, `OpenCartFourRuntime` for 4.x). When documenting or extending `cache:*`, `category:*`, `order:*`, `product:*`, and `user:*`, keep the docs explicit that they require a real OpenCart installation root because they call OpenCart models and cache logic directly.
 
 Use direct DB flags when a local `config.php` is not available:
 
@@ -155,9 +155,9 @@ php bin/oc product:list \
 
 - Add unit tests for command wiring, validation, and unsupported-path handling.
 - Add DB-backed success-path tests when behavior depends on SQL generation.
-- Add or update the OpenCart 3.0.5.0 E2E harness when changes affect the real installer, database, or binary behavior.
+- Add or update the E2E harness when changes affect the real installer, database, or binary behavior.
 - Keep `composer test` free of risky tests and runtime deprecations.
-- Keep `composer test:e2e` passing against the committed OpenCart fixture and its seeded demo data.
+- Keep `composer test:e2e` passing on every version in `fixtures/opencart`. Set `OC_E2E_VERSION` to choose one. Versions without a committed archive are downloaded and checked against their SHA-256.
 - Add smoke coverage for CLI entry points when runtime signatures or bootstrapping changes.
 
 Run targeted suites:
@@ -174,4 +174,4 @@ Run targeted suites:
 - Keep examples consistent with actual arguments and options.
 - Do not reintroduce `.oc-cli.yml` documentation unless runtime support is added.
 - Treat `extension:install` as OCMOD XML import only unless the implementation changes.
-- Keep runtime-backed command docs explicit about the OpenCart 3.x installation-root requirement.
+- Keep runtime-backed command docs explicit about the OpenCart installation-root requirement and the supported versions.

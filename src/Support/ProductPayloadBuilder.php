@@ -5,6 +5,29 @@ namespace OpenCart\CLI\Support;
 class ProductPayloadBuilder
 {
     /**
+     * Payload keys and the model getter suffix. Each OpenCart version offers its own subset.
+     */
+    private const RELATIONS = [
+        'product_description' => 'Descriptions',
+        'product_category' => 'Categories',
+        'product_filter' => 'Filters',
+        'product_attribute' => 'Attributes',
+        'product_option' => 'Options',
+        'product_image' => 'Images',
+        'product_discount' => 'Discounts',
+        'product_special' => 'Specials',
+        'product_reward' => 'Rewards',
+        'product_download' => 'Downloads',
+        'product_store' => 'Stores',
+        'product_seo_url' => 'SeoUrls',
+        'product_layout' => 'Layouts',
+        'product_related' => 'Related',
+        'product_recurring' => 'Recurrings',
+        'product_subscription' => 'Subscriptions',
+        'product_code' => 'Codes',
+    ];
+
+    /**
      * @var OpenCartRuntime
      */
     private $runtime;
@@ -31,10 +54,15 @@ class ProductPayloadBuilder
         $name = (string) $input['name'];
         $description = (string) ($input['description'] ?? '');
         $metaTitle = (string) ($input['meta_title'] ?? $name);
+        $sku = (string) ($input['sku'] ?: $input['model']);
 
         return [
             'model' => (string) $input['model'],
-            'sku' => (string) ($input['sku'] ?: $input['model']),
+            'master_id' => 0,
+            'variant' => [],
+            'override' => [],
+            'sku' => $sku,
+            'product_code' => [['code' => 'SKU', 'value' => $sku]],
             'upc' => '',
             'ean' => '',
             'jan' => '',
@@ -74,6 +102,8 @@ class ProductPayloadBuilder
             'product_attribute' => [],
             'product_option' => [],
             'product_recurring' => [],
+            'product_subscription' => [],
+            'keyword' => '',
             'product_discount' => [],
             'product_special' => [],
             'product_image' => [],
@@ -100,21 +130,26 @@ class ProductPayloadBuilder
         }
 
         $payload = $product;
-        $payload['product_description'] = $model->getProductDescriptions($productId);
-        $payload['product_category'] = $model->getProductCategories($productId);
-        $payload['product_filter'] = $model->getProductFilters($productId);
-        $payload['product_attribute'] = $model->getProductAttributes($productId);
-        $payload['product_option'] = $model->getProductOptions($productId);
-        $payload['product_image'] = $model->getProductImages($productId);
-        $payload['product_discount'] = $model->getProductDiscounts($productId);
-        $payload['product_special'] = $model->getProductSpecials($productId);
-        $payload['product_reward'] = $model->getProductRewards($productId);
-        $payload['product_download'] = $model->getProductDownloads($productId);
-        $payload['product_store'] = $model->getProductStores($productId);
-        $payload['product_seo_url'] = $model->getProductSeoUrls($productId);
-        $payload['product_layout'] = $model->getProductLayouts($productId);
-        $payload['product_related'] = $model->getProductRelated($productId);
-        $payload['product_recurring'] = $model->getRecurrings($productId);
+        foreach (self::RELATIONS as $key => $suffix) {
+            $method = ModelMethods::find($model, 'getProduct' . $suffix, 'get' . $suffix);
+            if ($method !== null) {
+                $payload[$key] = $model->{$method}($productId);
+            }
+        }
+
+        // OpenCart 4.1 saves the value of text and date options only when they carry no list of choices.
+        foreach ($payload['product_option'] ?? [] as $index => $option) {
+            if (!in_array($option['type'], ['select', 'radio', 'checkbox', 'image'], true)) {
+                unset($payload['product_option'][$index]['product_option_value']);
+            }
+        }
+
+        // OpenCart 4.0 returns these as JSON but encodes them again when saving.
+        foreach (['variant', 'override'] as $key) {
+            if (isset($payload[$key]) && is_string($payload[$key])) {
+                $payload[$key] = json_decode($payload[$key], true) ?: [];
+            }
+        }
 
         return $payload;
     }
@@ -156,6 +191,13 @@ class ProductPayloadBuilder
 
         if (array_key_exists('sku', $updates) && $updates['sku'] !== null) {
             $payload['sku'] = (string) $updates['sku'];
+
+            if (isset($payload['product_code'])) {
+                $payload['product_code'] = array_filter($payload['product_code'], static function (array $code): bool {
+                    return strcasecmp((string) $code['code'], 'SKU') !== 0;
+                });
+                $payload['product_code'][] = ['code' => 'SKU', 'value' => $payload['sku']];
+            }
         }
 
         if (array_key_exists('price', $updates) && $updates['price'] !== null) {
