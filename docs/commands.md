@@ -298,7 +298,7 @@ Arguments:
 Notes:
 
 - Use `type:code` when multiple rows share the same code.
-- On OpenCart 4, use `package:type:code` to remove the row of one package only.
+- On OpenCart 4, use `package:type:code` when several packages provide the same extension. A `type:code` that matches more than one package is refused.
 
 ### `modification:list`
 

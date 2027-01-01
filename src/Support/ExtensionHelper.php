@@ -78,6 +78,22 @@ class ExtensionHelper
     }
 
     /**
+     * List the OpenCart 4 packages with an enabled row for the target.
+     *
+     * @param object $db
+     * @param array<string, string> $target
+     * @return string[]
+     */
+    public static function enabledPackages($db, string $table, array $target): array
+    {
+        $result = $db->query(
+            "SELECT DISTINCT extension FROM {$table} WHERE " . self::conditions($db, $target, ' AND ')
+        );
+
+        return array_column($result->rows, 'extension');
+    }
+
+    /**
      * @param object $db
      * @param array<string, string> $target
      */

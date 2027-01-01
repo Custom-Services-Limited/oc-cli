@@ -27,6 +27,12 @@ class CacheCleaner
         $deleted = 0;
         $pattern = GlobPath::escape($this->runtime->getCacheDir()) . 'template/*';
         foreach (glob($pattern, GLOB_ONLYDIR) ?: [] as $directory) {
+            if (is_link($directory)) {
+                // Remove the link itself and never touch what it points to.
+                unlink($directory);
+                continue;
+            }
+
             $deleted += $this->deleteFiles(glob(GlobPath::escape($directory) . '/*') ?: []);
             rmdir($directory);
         }

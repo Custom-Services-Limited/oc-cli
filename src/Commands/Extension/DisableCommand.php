@@ -28,7 +28,8 @@ class DisableCommand extends Command
             ->addArgument(
                 'extension',
                 InputArgument::REQUIRED,
-                'Extension identifier. Use type:code when multiple entries share a code.'
+                'Extension identifier. Use type:code when multiple entries share a code, '
+                . 'or package:type:code on OpenCart 4.'
             );
     }
 
@@ -56,6 +57,17 @@ class DisableCommand extends Command
         if ($target === null || !ExtensionHelper::exists($db, $table, $target)) {
             $this->io->error("Extension '{$identifier}' is not enabled.");
             return 1;
+        }
+
+        if (ExtensionHelper::hasPackageColumn($db, $table)) {
+            $packages = ExtensionHelper::enabledPackages($db, $table, $target);
+            if (count($packages) > 1) {
+                $this->io->error(
+                    "Several packages provide '{$identifier}': " . implode(', ', $packages) . '. '
+                    . "Use package:type:code, for example {$packages[0]}:{$target['type']}:{$target['code']}."
+                );
+                return 1;
+            }
         }
 
         $db->query(

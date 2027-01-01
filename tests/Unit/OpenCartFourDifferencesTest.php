@@ -3,6 +3,7 @@
 namespace OpenCart\CLI\Tests\Unit;
 
 use OpenCart\CLI\Application;
+use OpenCart\CLI\Commands\Extension\DisableCommand;
 use OpenCart\CLI\Commands\Order\UpdateStatusCommand;
 use OpenCart\CLI\Commands\Order\ViewCommand;
 use OpenCart\CLI\Commands\User\DeleteCommand;
@@ -186,6 +187,40 @@ class OpenCartFourDifferencesTest extends TestCase
             ExtensionHelper::resolveTypeAndCode(new FakeDb(function (): array {
                 return [];
             }), 'oc_extension', 'opencart:shipping:flat')
+        );
+    }
+
+    public function testDisableRefusesAnExtensionSeveralPackagesProvide(): void
+    {
+        $queries = new \ArrayObject();
+        $db = new FakeDb(function (string $sql) use ($queries) {
+            $queries->append($sql);
+            if (strpos($sql, 'SELECT DISTINCT extension') === 0) {
+                $one = [['extension' => 'opencart']];
+
+                return strpos($sql, "extension = 'opencart'") ? $one : array_merge($one, [['extension' => 'other']]);
+            }
+
+            return strpos($sql, 'DELETE') === 0 ? 1 : [['extension_id' => 1]];
+        });
+        $command = $this->getMockBuilder(DisableCommand::class)
+            ->onlyMethods(['requireOpenCart', 'getDatabaseConnection', 'getOpenCartConfig', 'tableExists'])
+            ->getMock();
+        $command->method('requireOpenCart')->willReturn(true);
+        $command->method('getDatabaseConnection')->willReturn($db);
+        $command->method('getOpenCartConfig')->willReturn(['db_prefix' => 'oc_']);
+        $command->method('tableExists')->willReturn(true);
+        $command->setApplication(new Application());
+        $tester = new CommandTester($command);
+
+        $this->assertSame(1, $tester->execute(['extension' => 'shipping:flat']));
+        $this->assertStringContainsString('opencart, other', $tester->getDisplay());
+        $this->assertStringNotContainsString('DELETE', implode("\n", (array) $queries));
+
+        $this->assertSame(0, $tester->execute(['extension' => 'opencart:shipping:flat']), $tester->getDisplay());
+        $this->assertStringContainsString(
+            "DELETE FROM oc_extension WHERE extension = 'opencart'",
+            implode("\n", (array) $queries)
         );
     }
 

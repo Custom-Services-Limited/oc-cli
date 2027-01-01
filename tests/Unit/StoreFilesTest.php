@@ -109,13 +109,15 @@ class StoreFilesTest extends TestCase
         file_put_contents($this->root . 'cache/cache.product.123', '');
         file_put_contents($this->root . 'cache/index.html', '');
         file_put_contents($this->root . 'cache/template/ab/one.php', '');
+        symlink($this->root . 'catalog', $this->root . 'cache/template/linked');
         $cleaner = new CacheCleaner($this->runtime([]));
 
         $this->assertSame(1, $cleaner->clearData());
         $this->assertSame(1, $cleaner->clearTheme());
         $this->assertSame(0, $cleaner->clearSass());
         $this->assertFileExists($this->root . 'cache/index.html');
-        $this->assertDirectoryDoesNotExist($this->root . 'cache/template/ab');
+        $this->assertSame(['.', '..'], scandir($this->root . 'cache/template'));
+        $this->assertFileExists($this->root . 'catalog/header.php');
     }
 
     /**
