@@ -16,7 +16,8 @@ class ConfigFileTest extends TestCase
     protected function setUp(): void
     {
         $this->root = (string) realpath(sys_get_temp_dir()) . '/oc-cli-config-' . uniqid();
-        mkdir($this->root . '/backoffice', 0755, true);
+        mkdir($this->root . '/backoffice/controller/user', 0755, true);
+        mkdir($this->root . '/blog', 0755, true);
     }
 
     protected function tearDown(): void
@@ -82,11 +83,14 @@ PHP
 
     public function testFindsARenamedAdminDirectory(): void
     {
+        $this->write('blog/config.php', "<?php touch(__DIR__ . '/executed'); define('DIR_CATALOG', '/x/');");
         $this->assertNull(ConfigFile::findAdmin($this->root));
 
-        $admin = $this->write('backoffice/config.php', "<?php define('DIR_CATALOG', __DIR__ . '/../catalog/');");
+        $admin = $this->write('backoffice/config.php', '<?php require_once("../config.php");');
+        $this->write('backoffice/controller/user/user.php', '<?php');
 
         $this->assertSame($admin, ConfigFile::findAdmin($this->root));
+        $this->assertFileDoesNotExist($this->root . '/blog/executed');
     }
 
     private function write(string $file, string $content): string

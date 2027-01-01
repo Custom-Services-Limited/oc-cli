@@ -30,6 +30,8 @@ class StoreFilesTest extends TestCase
 
     protected function tearDown(): void
     {
+        chmod($this->root . 'mod', 0755);
+        is_dir($this->root . 'mod/catalog') && chmod($this->root . 'mod/catalog', 0755);
         TestHelper::cleanupTempDirectory(rtrim($this->root, '/'));
     }
 
@@ -45,6 +47,33 @@ class StoreFilesTest extends TestCase
             $this->assertStringContainsString('// added', file_get_contents($this->root . "mod/catalog/{$name}.php"));
         }
         $this->assertFileDoesNotExist($this->root . 'mod/catalog/old.php');
+        $this->assertSame(['.', '..', 'catalog'], scandir($this->root . 'mod'));
+    }
+
+    /**
+     * A read-only "mod" fails while staging. A read-only "mod/catalog" fails while swapping.
+     *
+     * @testWith ["mod"]
+     *           ["mod/catalog"]
+     */
+    public function testUnwritableDirectoryKeepsTheExistingFiles(string $readOnly): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('The root user ignores directory permissions.');
+        }
+
+        $xml = '<modification><name>M</name><file path="catalog/menu.php"><operation>'
+            . '<search>// start</search><add position="after">// added</add></operation></file></modification>';
+        chmod($this->root . $readOnly, 0555);
+
+        try {
+            (new ModificationRefresher($this->runtime([['status' => 1, 'xml' => $xml]])))->refresh();
+            $this->fail('The refresh should fail.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Could not', $e->getMessage());
+            $this->assertSame('old', file_get_contents($this->root . 'mod/catalog/old.php'));
+            $this->assertSame(['.', '..', 'catalog'], scandir($this->root . 'mod'));
+        }
     }
 
     public function testFailedRebuildKeepsTheExistingFiles(): void

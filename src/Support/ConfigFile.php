@@ -93,8 +93,10 @@ class ConfigFile
             return $root . '/admin/config.php';
         }
 
-        foreach (glob($root . '/*/config.php') ?: [] as $path) {
-            if (isset(self::read($path)['DIR_CATALOG'])) {
+        // Recognise the directory by its files, so that unrelated config.php files are never executed.
+        foreach (glob($root . '/*/controller/user/user.php') ?: [] as $controller) {
+            $path = dirname($controller, 3) . '/config.php';
+            if (is_file($path)) {
                 return $path;
             }
         }

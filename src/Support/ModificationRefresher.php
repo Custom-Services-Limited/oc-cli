@@ -111,25 +111,10 @@ class ModificationRefresher
             $log[] = '----------------------------------------------------------------';
         }
 
-        // Replace the old files only once every modification has been worked out.
-        $modificationDir = $this->runtime->getModificationDir();
-        $this->clearModificationDirectory();
-
-        $written = 0;
-        foreach ($modification as $key => $value) {
-            if (!isset($original[$key]) || $original[$key] === $value) {
-                continue;
-            }
-
-            $targetPath = $modificationDir . $key;
-            $targetDir = dirname($targetPath);
-            if (!is_dir($targetDir)) {
-                mkdir($targetDir, 0777, true);
-            }
-
-            file_put_contents($targetPath, $value);
-            $written++;
-        }
+        $files = array_filter($modification, static function (string $value, string $key) use ($original): bool {
+            return isset($original[$key]) && $original[$key] !== $value;
+        }, ARRAY_FILTER_USE_BOTH);
+        $this->replaceFiles($files);
 
         $logFile = $this->runtime->getLogsDir() . 'ocmod.log';
         if (!is_dir(dirname($logFile))) {
@@ -139,7 +124,7 @@ class ModificationRefresher
 
         return [
             'processed_modifications' => $processed,
-            'written_files' => $written,
+            'written_files' => count($files),
         ];
     }
 
@@ -182,40 +167,76 @@ class ModificationRefresher
     }
 
     /**
-     * @return int
+     * Write every file to a staging directory first, then swap it in. Any failure leaves the old files in place.
+     * Both working directories live inside the modification directory, so each move is a plain rename.
+     *
+     * @param array<string, string> $files
      */
-    public function clearModificationDirectory(): int
+    private function replaceFiles(array $files): void
     {
-        $files = [];
-        $path = [$this->runtime->getModificationDir() . '*'];
+        $current = $this->runtime->getModificationDir();
+        $staged = $current . '.new/';
+        $previous = $current . '.old/';
+        $moved = [];
 
-        while (count($path) !== 0) {
-            $next = array_shift($path);
-            foreach (glob($next) ?: [] as $file) {
-                if (is_dir($file)) {
-                    $path[] = $file . '/*';
+        try {
+            $this->deleteTree($staged);
+            $this->createDirectory($staged);
+            foreach ($files as $key => $content) {
+                $this->createDirectory(dirname($staged . $key));
+                if (@file_put_contents($staged . $key, $content) !== strlen($content)) {
+                    throw new \RuntimeException('Could not write ' . $staged . $key);
                 }
-                $files[] = $file;
             }
+
+            $this->deleteTree($previous);
+            $this->createDirectory($previous);
+            foreach ([[$current, $previous], [$staged, $current]] as [$from, $to]) {
+                foreach (glob($from . '*') ?: [] as $path) {
+                    $target = $to . basename($path);
+                    if ($path === $current . 'index.html') {
+                        continue;
+                    }
+                    if (!@rename($path, $target)) {
+                        throw new \RuntimeException("Could not move {$path} to {$target}");
+                    }
+                    $moved[$target] = $path;
+                }
+            }
+        } catch (\RuntimeException $e) {
+            foreach (array_reverse($moved, true) as $target => $path) {
+                rename($target, $path);
+            }
+            $this->deleteTree($staged);
+            // Only removes it when empty, in case a file could not be moved back.
+            @rmdir($previous);
+
+            throw $e;
         }
 
-        rsort($files);
+        $this->deleteTree($staged);
+        $this->deleteTree($previous);
+    }
 
-        $deleted = 0;
-        foreach ($files as $file) {
-            if ($file === $this->runtime->getModificationDir() . 'index.html') {
-                continue;
-            }
+    private function createDirectory(string $path): void
+    {
+        if (!is_dir($path) && !@mkdir($path, 0777, true) && !is_dir($path)) {
+            throw new \RuntimeException('Could not create directory ' . $path);
+        }
+    }
 
-            if (is_file($file)) {
-                unlink($file);
-                $deleted++;
-            } elseif (is_dir($file)) {
-                rmdir($file);
-            }
+    private function deleteTree(string $path): void
+    {
+        $path = rtrim($path, '/');
+        if (is_link($path) || !is_dir($path)) {
+            return;
         }
 
-        return $deleted;
+        foreach (array_diff(scandir($path) ?: [], ['.', '..']) as $name) {
+            $child = $path . '/' . $name;
+            is_dir($child) && !is_link($child) ? $this->deleteTree($child) : @unlink($child);
+        }
+        @rmdir($path);
     }
 
     private function resolveSourcePattern(string $pattern): ?string
