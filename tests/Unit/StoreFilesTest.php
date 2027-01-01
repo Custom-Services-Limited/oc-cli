@@ -145,6 +145,39 @@ class StoreFilesTest extends TestCase
         $this->assertFalse(is_link($this->root . 'cache/template'));
     }
 
+    /**
+     * @testWith ["cache/template", "cache"]
+     *           ["cache/template/linked", "cache/template"]
+     */
+    public function testThemeCacheLinkThatCannotBeRemovedIsNotFollowed(string $link, string $readOnly): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('The root user ignores directory permissions.');
+        }
+
+        mkdir($this->root . 'elsewhere/ab', 0755, true);
+        file_put_contents($this->root . 'elsewhere/keep.php', 'keep');
+        file_put_contents($this->root . 'elsewhere/ab/keep.php', 'keep');
+        rmdir($this->root . 'cache/template/ab');
+        if ($link === 'cache/template') {
+            rmdir($this->root . 'cache/template');
+        }
+        symlink($this->root . 'elsewhere', $this->root . $link);
+        chmod($this->root . $readOnly, 0555);
+
+        try {
+            (new CacheCleaner($this->runtime([])))->clearTheme();
+            $this->fail('Clearing should fail.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Could not remove the link', $e->getMessage());
+            $this->assertFileExists($this->root . 'elsewhere/keep.php');
+            $this->assertFileExists($this->root . 'elsewhere/ab/keep.php');
+        } finally {
+            chmod($this->root . $readOnly, 0755);
+            unlink($this->root . $link);
+        }
+    }
+
     public function testFailedRebuildKeepsTheExistingFiles(): void
     {
         $refresher = new ModificationRefresher($this->runtime(null));

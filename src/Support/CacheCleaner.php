@@ -26,14 +26,13 @@ class CacheCleaner
     {
         $deleted = 0;
         $root = $this->runtime->getCacheDir() . 'template';
-        // Remove links themselves and never touch what they point to.
         if (is_link($root)) {
-            unlink($root);
+            $this->removeLink($root);
         }
 
         foreach (glob(GlobPath::escape($root) . '/*', GLOB_ONLYDIR) ?: [] as $directory) {
             if (is_link($directory)) {
-                unlink($directory);
+                $this->removeLink($directory);
                 continue;
             }
 
@@ -56,6 +55,16 @@ class CacheCleaner
         return $this->deleteFiles(array_map(static function (string $source): string {
             return dirname($source, 2) . '/bootstrap.css';
         }, array_filter($sources, 'is_file')));
+    }
+
+    /**
+     * Remove the link itself and never touch what it points to. Stop when that fails, or it would be followed.
+     */
+    private function removeLink(string $path): void
+    {
+        if (!@unlink($path)) {
+            throw new \RuntimeException('Could not remove the link ' . $path);
+        }
     }
 
     /**

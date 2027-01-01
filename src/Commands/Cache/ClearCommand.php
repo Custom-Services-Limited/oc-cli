@@ -37,16 +37,21 @@ class ClearCommand extends Command
             'sass' => 0,
         ];
 
-        if (in_array($type, ['data', 'all'], true)) {
-            $cleared['data'] = $cleaner->clearData();
-        }
+        try {
+            if (in_array($type, ['data', 'all'], true)) {
+                $cleared['data'] = $cleaner->clearData();
+            }
 
-        if (in_array($type, ['theme', 'all'], true)) {
-            $cleared['theme'] = $cleaner->clearTheme();
-        }
+            if (in_array($type, ['theme', 'all'], true)) {
+                $cleared['theme'] = $cleaner->clearTheme();
+            }
 
-        if (in_array($type, ['sass', 'all'], true)) {
-            $cleared['sass'] = $cleaner->clearSass();
+            if (in_array($type, ['sass', 'all'], true)) {
+                $cleared['sass'] = $cleaner->clearSass();
+            }
+        } catch (\RuntimeException $e) {
+            $this->io->error('Failed to clear cache: ' . $e->getMessage());
+            return 1;
         }
 
         $this->io->success(
